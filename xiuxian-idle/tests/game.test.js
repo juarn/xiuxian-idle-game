@@ -392,10 +392,27 @@ test('节奏目标：前 5 次突破合计 ≤ 3 分钟（效率 10/s 基准）'
 const SAVE_KEY_UI = 'xiuxian-save'; // Game.SAVE_KEY（定义在逻辑层沙箱内）
 
 function makeElStub() {
+  const classList = {
+    _set: new Set(),
+    add(c) { this._set.add(c); },
+    remove(c) { this._set.delete(c); },
+    toggle(c, force) {
+      const on = force === undefined ? !this._set.has(c) : !!force;
+      if (on) this._set.add(c); else this._set.delete(c);
+      return on;
+    },
+    contains(c) { return this._set.has(c); },
+    has(c) { return this._set.has(c); },
+  };
   const el = {
     id: '', textContent: '', className: '', style: {}, onclick: null,
     childNodes: [], firstChild: null, lastChild: null,
     scrollTop: 0, scrollHeight: 0, _innerHTML: '',
+    classList, attributes: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    getAttribute(k) { return k in this.attributes ? this.attributes[k] : null; },
+    // 事件监听桩：future 突破仪式点击等测试不因缺少 addEventListener 而抛错
+    addEventListener() {}, removeEventListener() {},
     get innerHTML() { return this._innerHTML; },
     set innerHTML(v) { this._innerHTML = String(v); this.childNodes = []; this.firstChild = null; this.lastChild = null; },
     appendChild(c) { this.childNodes.push(c); this.firstChild = this.childNodes[0] || null; this.lastChild = c; return c; },
@@ -688,7 +705,6 @@ test('观景背景：setScenic(true) 调度 rAF，false 取消', () => {
   Scenic.attach({ getState: () => ({ realmIdx: 3 }), body: {}, logWrap: {} });
   Scenic.setScenic(true);
   assert.equal(typeof raf.cb, 'function', '进入观景应调度 rAF');
-  const first = raf.cb;
   raf.cb(null); // 模拟一帧
   assert.ok(raf.id >= 2, '帧回调应继续调度');
   Scenic.setScenic(false);
@@ -725,7 +741,7 @@ function makeClickableElStub() {
   return el;
 }
 
-function loadScenicUI() {
+function loadScenicUI(opts = {}) {
   const html = fs.readFileSync(HTML_PATH, 'utf8');
   const logicM = html.match(/<script id="game-logic">([\s\S]*?)<\/script>/);
   const scenicM = html.match(/<script id="game-scenic">([\s\S]*?)<\/script>/);
@@ -758,7 +774,7 @@ function loadScenicUI() {
     };
   })();
   const math = Object.create(Math);
-  math.random = () => 0.5;
+  math.random = () => (opts.rng ? opts.rng() : 0.5);
 
   const scenicCtxStub = makeCtxStub();
   const sandbox = {
@@ -769,7 +785,7 @@ function loadScenicUI() {
     Date: { now: () => state.fakeNow },
     document: {
       getElementById: getEl,
-      createElement: () => { const el = makeElStub(); el.setAttribute = () => {}; el.getContext = () => scenicCtxStub; return el; },
+      createElement: () => { const el = makeElStub(); el.getContext = () => scenicCtxStub; return el; },
       createTextNode: t => ({ nodeType: 3, textContent: String(t) }),
       addEventListener: (ev, cb) => { if (ev === 'DOMContentLoaded') state.domReady = cb; },
       body: { classList: bodyClassList, appendChild() {} },
@@ -885,6 +901,7 @@ test('UI 回归：观景模式战斗行与飘字每 tick 不重复', () => {
   // T5 战斗胜利（rng=0.5 → 妖兽战力=玩家战力 → 胜）→ 斩妖 + 修为圆满两条新行
   assert.equal(battleLines().length, 1, '战斗行应恰好渲染一次');
   assert.match(battleLines()[0].textContent, /^斩妖·/); // 装饰已生效
+  assert.equal(battleLines()[0].getAttribute('data-ico'), '⚔️', '战斗行应有 ⚔️ 图标（修复前 data-ico="" + 6px 空余量）');
   assert.equal(floats().length, 1, '战斗飘字应恰好一个');
   assert.equal(floats()[0].textContent, '+50 修为');     // 胜利飘字内容
   assert.equal(logBox.childNodes.filter(c => c.textContent.includes('修为圆满')).length, 1, '非战斗行正常渲染');
@@ -894,6 +911,38 @@ test('UI 回归：观景模式战斗行与飘字每 tick 不重复', () => {
   assert.equal(battleLines().length, 1, '再 tick 后战斗行不得重复');
   assert.equal(floats().length, 1, '再 tick 后飘字不得重复');
   assert.equal(logBox.childNodes.filter(c => c.textContent.includes('修为圆满')).length, 1);
+});
+
+test('UI 回归：观景模式战败触发受伤红闪（#status.damaged）', () => {
+  // 规格 §4：受伤红闪。rng=0.9 → 妖兽 = 1.16×战力 → 战败 → hp −5%（T5 战斗）
+  const ui = loadScenicUI({ rng: () => 0.9 });
+  ui.boot();
+  ui.Game.__ui.setScenic(true);
+  const status = ui.elements.get('status');
+  assert.equal(status.classList.contains('damaged'), false, '初始无红闪类');
+  for (let t = 1; t <= 5; t++) { ui.setNow(t * 1000); ui.tick(); }
+  const st = ui.Game.debug.state();
+  assert.equal(st.hp, 95); // 战败：100 − 5%
+  assert.equal(st.logs.some(l => l.text.includes('战败')), true);
+  assert.equal(status.classList.contains('damaged'), true, '战败 tick 后 #status 应有 damaged 类');
+  // 下一 tick 无新伤害 → 不重复触发（重入守卫）
+  ui.setNow(6000); ui.tick();
+  assert.equal(status.classList.contains('damaged'), true, '类保持到 400ms 定时器移除（沙箱 setTimeout 为 noop）');
+});
+
+test('UI 回归：战力数字变化触发脉冲类（pwr-pulse）', () => {
+  // 规格 §4：战力数字变化时轻微放大脉冲。突破点击路径不走 tick，由 render 观景分支补检
+  const ui = loadScenicUI();
+  ui.boot();
+  ui.Game.__ui.setScenic(true);
+  const status = ui.elements.get('status');
+  for (let t = 1; t <= 5; t++) { ui.setNow(t * 1000); ui.tick(); }
+  assert.equal(status.innerHTML.indexOf('pwr-pulse'), -1, '战力未变化时无脉冲类');
+  const card = ui.elements.get('choices').childNodes[0]; // T5 修为圆满 → 突破挂起
+  card.onclick(); // 突破 → realmIdx 0→1 → 战力 10 → 11
+  assert.ok(status.innerHTML.indexOf('pwr-pulse') >= 0, '战力变化后 .pwr 应注入 pwr-pulse');
+  ui.setNow(6000); ui.tick(); // 下一 tick：脉冲已过 300ms 有效期，不再注入
+  assert.equal(status.innerHTML.indexOf('pwr-pulse'), -1, '脉冲 300ms 后应失效');
 });
 
 test('UI 回归：非观景模式旧日志不逐 tick 重放（renderedCount 修复附带缺陷）', () => {
@@ -945,9 +994,34 @@ test('寿元环：三档颜色与进度', () => {
 
 test('战力成长条与日志图标', () => {
   const { Scenic } = loadScenic();
-  assert.doesNotThrow(() => Scenic.powerMarkup(100, 250));
+  assert.doesNotThrow(() => Scenic.powerMarkup(100));
   assert.equal(Scenic.LOG_ICON['修炼'], '🌫️');
   assert.equal(Scenic.LOG_ICON['坐化'], '☠️');
+  assert.equal(Scenic.LOG_ICON['斩妖'], '⚔️');
+  assert.equal(Scenic.LOG_ICON['战败'], '⚔️');
+});
+
+test('战力成长条：相对本世最高战力，resetLife 转世清零', () => {
+  // 修复前 render 传 peak=xiuwei（量级可达 1e9）→ ref 恒为修为 → 条钉在 2% 地板不再变化；
+  // 修复后基准只取本世战力峰值（powerMarkup 单参），转世（s.world 变化）时 game-ui 调 resetLife() 清零。
+  const { Scenic } = loadScenic();
+  assert.match(Scenic.powerMarkup(100), /width:100%/); // 首个采样即峰值 → 100%
+  assert.match(Scenic.powerMarkup(150), /width:100%/); // 新高 → 仍 100%
+  assert.match(Scenic.powerMarkup(120), /width:80%/);  // 峰值后回落 → 相对本世最高战力 80%（修复前此态被修为量级压成 2% 地板）
+  Scenic.resetLife();                                   // 转世清零
+  assert.match(Scenic.powerMarkup(50), /width:100%/);   // 新世首个采样 100%
+  assert.match(Scenic.powerMarkup(25), /width:50%/);    // 相对新峰值显示比例
+});
+
+test('sparkline：20 分钟窗口裁剪，过期样本被剪掉（不抛错、无 path）', () => {
+  // 规格 §6：只显示最近 20 分钟；sparkMarkup 对全过期样本应走空 SVG 早退
+  const { Scenic } = loadScenic();
+  const now = Date.now();
+  for (let i = 0; i < 8; i++) Scenic.sample(i * 10, now - 30 * 60 * 1000 + i * 1000); // 全部落在 30 分钟前
+  const markup = Scenic.sparkMarkup(now);
+  assert.doesNotThrow(() => markup);
+  assert.ok(markup.indexOf('<path') === -1, '空窗口应返回无 path 的空 SVG');
+  assert.match(markup, /^<svg/);
 });
 
 // ===== 观景音效（Task 5）=====
@@ -1016,4 +1090,6 @@ test('UI 集成冒烟：Game.__ui.setScenic 切换 body.scenic 且不抛错', ()
   ui.setNow(2000);
   assert.doesNotThrow(() => ui.tick());
   assert.equal(ui.Game.__ui.isScenic(), true);
+  // 7) 全程零 console.error（harness 把 console.error 收集进 state.errors）
+  assert.deepEqual(ui.state.errors, []);
 });

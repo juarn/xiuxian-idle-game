@@ -39,27 +39,32 @@
   /* 静态 UI（状态栏/日志/页脚）须在 z-index:0 的 canvas 之上：positioned + z-index:1 */
   body.scenic #status, body.scenic #foot { position: relative; z-index: 1; }
   body.scenic #log { position: relative; z-index: 1; }
-  .bfloat {
+  /* 观景 CSS 全部门禁（规格 §2 低调模式零残留）：飘字/仪式类前缀 body.scenic（keyframes 本身无法前缀） */
+  body.scenic .bfloat {
     position: absolute; pointer-events: none; font-family: "JetBrains Mono", Consolas, monospace;
     font-size: 14px; font-weight: 600; animation: bfloat-rise 1.2s ease-out forwards; z-index: 5;
   }
-  .bfloat-win { color: #E3B23C; }
-  .bfloat-lose { color: #D97A7A; }
+  body.scenic .bfloat-win { color: #E3B23C; }
+  body.scenic .bfloat-lose { color: #D97A7A; }
   @keyframes bfloat-rise { 0% { opacity: 0; transform: translateY(6px); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-34px); } }
-  body.scenic #hp-bar, body.scenic .bar i { transition: width .5s ease; }
-  body.scenic #hp-bar.damaged { background: rgba(217, 122, 122, 0.5); }
-  .celebration {
+  /* 受伤红闪（规格 §4）：class 挂在 #status 容器（render 每 tick 重建的是容器内 HTML，容器本身不替换） */
+  body.scenic #status.damaged { animation: dmg-flash 0.4s ease-out; }
+  @keyframes dmg-flash { 0% { box-shadow: inset 0 0 0 999px rgba(217, 90, 80, 0.18); } 100% { box-shadow: none; } }
+  /* 战力数字变化脉冲（规格 §4）：.pwr 注入 pwr-pulse 后轻微放大一次 */
+  body.scenic .pwr-pulse { animation: pwr-pop 0.3s ease-out; }
+  @keyframes pwr-pop { 0% { transform: scale(1.06); } 100% { transform: scale(1); } }
+  body.scenic .celebration {
     position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
     background: radial-gradient(circle, rgba(255, 215, 130, 0.35) 0%, rgba(0, 0, 0, 0.55) 70%);
     animation: celeb-flash 0.5s ease-out both; cursor: pointer;
   }
   @keyframes celeb-flash { 0% { opacity: 0; } 100% { opacity: 1; } }
-  .celeb-text {
+  body.scenic .celeb-text {
     font-family: "Noto Serif SC", serif; font-size: 3rem; font-weight: 900; color: #F5E3B8;
     text-shadow: 0 0 24px rgba(255, 215, 130, 0.8); letter-spacing: 0.2em; animation: celeb-pop 0.6s ease-out both;
   }
   @keyframes celeb-pop { 0% { transform: scale(0.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
-  .celeb-ring {
+  body.scenic .celeb-ring {
     position: absolute; width: 300px; height: 300px; border-radius: 50%;
     border: 2px solid rgba(255, 215, 130, 0.6); animation: celeb-spin 2.4s linear infinite;
     box-shadow: 0 0 40px rgba(255, 200, 100, 0.4), inset 0 0 40px rgba(255, 200, 100, 0.25);
@@ -401,9 +406,19 @@
         try {
           var now = Date.now();
           Game.advance(s, now / 1000, Math.random);
+          if (s.world !== lastWorld) {
+            lastWorld = s.world;
+            if (window.Scenic) window.Scenic.resetLife(); // 转世：本世战力峰值等状态清零
+          }
+          if (scenic && s.hp < prevHp) flashDamage();
+          if (scenic && Game.power(s) !== prevPower) pulsePower();
+          prevHp = s.hp;
+          prevPower = Game.power(s);
           if (scenic && window.Scenic) {
-            sampleTick++;
-            if (sampleTick % 5 === 0) window.Scenic.sample(s.xiuwei, Date.now());
+            if (now - lastSampleAt >= 5000) {
+              lastSampleAt = now;
+              window.Scenic.sample(s.xiuwei, now);
+            }
           }
           if (now - lastSave >= Game.CONFIG.saveEvery * 1000) {
             Game.save(s, storage);
@@ -421,6 +436,18 @@
       function render() {
         var el = function (id) { return document.getElementById(id); };
         var status = el('status');
+        // 观景分支补检：tick 之外改状态的路径（突破点击/转世/离线）也走 render，
+        // 此处兜底捕捉 hp 下降 / 战力变化 / 世数变化（与 tick 内检查互补，tick 后重入为 no-op）
+        if (scenic) {
+          if (s.world !== lastWorld) {
+            lastWorld = s.world;
+            if (window.Scenic) window.Scenic.resetLife();
+          }
+          if (s.hp < prevHp) flashDamage();
+          if (Game.power(s) !== prevPower) pulsePower();
+        }
+        prevHp = s.hp;
+        prevPower = Game.power(s);
         var lifeHTML = scenic && window.Scenic
           ? window.Scenic.donutMarkup(s.lifespan, Game.maxLifespan(s))
           : '<span class="bar"><i style="width:' + Math.max(0, Math.min(100, s.lifespan / Game.maxLifespan(s) * 100)) + '%"></i></span>';
@@ -429,8 +456,12 @@
           ? Game.formatNum(s.xiuwei) + window.Scenic.sparkMarkup(Date.now()) + '</b>'
           : Game.formatNum(s.xiuwei) + '</b> / ' + Game.formatNum(Game.gate(s));
         var pwrHTML = scenic && window.Scenic
-          ? Game.formatNum(Game.power(s)) + window.Scenic.powerMarkup(Game.power(s), s.xiuwei)
+          ? Game.formatNum(Game.power(s)) + window.Scenic.powerMarkup(Game.power(s))
           : Game.formatNum(Game.power(s));
+        if (scenic && window.Scenic && Date.now() <= powerPulseUntil) {
+          // 脉冲类注入 .pwr：status.innerHTML 每 tick 重建，只能在字符串层面注入
+          pwrHTML = pwrHTML.replace('<span class="pwr"', '<span class="pwr pwr-pulse"');
+        }
         status.innerHTML =
           '<span>第 <b>' + s.world + '</b> 世</span>' +
           '<span>境界 <b>' + Game.realmLabel(s.realmIdx) + '</b></span>' +
@@ -482,8 +513,28 @@
       }
       // ===== 观景模式切换 =====
       var scenic = false;
-      var sampleTick = 0; // 观景模式修为采样节拍：每 5 tick 采样一次
+      var lastWorld = s.world; // 世数检测：转世（s.world 递增）时重置观景本世状态（战力峰值等）
+      var lastSampleAt = 0; // 观景模式修为采样节拍：每 5 秒一点（时间基准——tick 频率受 debug.speed 倍率影响，按 tick 计数会偏离规格 §6）
+      var prevHp = s.hp;        // 受伤红闪基准：每次 tick/render 后刷新
+      var prevPower = Game.power(s); // 战力脉冲基准
+      var powerPulseUntil = 0;  // 战力脉冲有效截止时刻（ms）
+      var damageTimer = null;   // 受伤红闪定时器（重入守卫：同一刻多次触发不重复叠加）
       var renderedCount = 0; // 已渲染日志游标：render 只处理其后新增的行（修复：原 lastText 过滤在观景模式对不上装饰文本 → 每 tick 重放）
+      // 受伤红闪（规格 §4）：class 加在 #status 容器（render 每 tick 重建的是容器内 HTML，容器本身不替换）
+      function flashDamage() {
+        if (damageTimer) return;
+        var st = document.getElementById('status');
+        if (st && st.classList) st.classList.add('damaged');
+        damageTimer = setTimeout(function () {
+          damageTimer = null;
+          var st2 = document.getElementById('status');
+          if (st2 && st2.classList) st2.classList.remove('damaged');
+        }, 400);
+      }
+      // 战力数字变化脉冲（规格 §4）：置有效期标记，render 在同一趟把 pwr-pulse 注入 .pwr
+      function pulsePower() {
+        powerPulseUntil = Date.now() + 300;
+      }
       function setScenic(on) {
         scenic = !!on;
         document.body.classList.toggle('scenic', scenic);
@@ -583,6 +634,7 @@
         setScenic: setScenic,
         isScenic: function () { return scenic; },
         getScenicRoot: function () { return window.Scenic || null; },
+        pickBeast: function (r) { return window.Scenic ? window.Scenic.pickBeast(r) : null; }, // 规格 §8 测试钩子
       };
     }
     document.addEventListener('DOMContentLoaded', function () {
@@ -779,16 +831,22 @@
         'stroke-dasharray="' + (c * p).toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 24 24)"/>' +
         '</svg>';
     }
-    var peakPower = 0;
-    function powerMarkup(power, peak) {
+    var peakPower = 0; // 本世最高战力（转世时由 game-ui 调 resetLife 清零）
+    function powerMarkup(power) {
       if (power > peakPower) peakPower = power;
-      var ref = Math.max(peakPower, peak || 0, power);
+      // 基准只能是战力峰值——修为与战力量级差可达 1e9，作为基准会把条钉在 2% 地板（修复前恒如此）
+      var ref = peakPower || 1; // 防御首次渲染 power=0/peakPower=0：避免除零产生 NaN%
       var pct = Math.max(2, Math.min(100, (power / ref) * 100));
       return '<span class="pwr"><i style="width:' + pct.toFixed(0) + '%"></i></span>';
     }
-    var LOG_ICON = { 修炼: '🌫️', 战斗: '⚔️', 突破: '✨', 坐化: '☠️', 遗泽: '📿', 闭关: '🧘' };
+    function resetLife() {
+      peakPower = 0;
+    }
+    // game-logic 战斗日志实际文案为「斩妖，+…修为」「战败，…」（装饰后为「斩妖·妖兽名 🐺，…」），
+    // 原「战斗」键没有任何行匹配 → 战斗行恒 data-ico="" + 6px 空余量；补斩妖/战败键并移除死键
+    var LOG_ICON = { 修炼: '🌫️', 斩妖: '⚔️', 战败: '⚔️', 突破: '✨', 坐化: '☠️', 遗泽: '📿', 闭关: '🧘' };
     function iconFor(text) {
-      for (var k in LOG_ICON) if (text.indexOf(k) === 0 || text.indexOf(k) >= 0) return LOG_ICON[k];
+      for (var k in LOG_ICON) if (text.indexOf(k) >= 0) return LOG_ICON[k];
       return '';
     }
 
@@ -804,7 +862,7 @@
       var master = ctx.createGain();
       master.gain.value = 0.15;
       master.connect(ctx.destination);
-      audio = { ctx: ctx, master: master, oscs: [], startedAt: 0 };
+      audio = { ctx: ctx, master: master, oscs: [] };
     }
     function startDrone() {
       if (!audio || audio.oscs.length) return;
@@ -845,12 +903,12 @@
       if (soundOn) {
         ensureAudio();
         if (audio) {
-          if (audio.ctx.state === 'suspended' && audio.ctx.resume) audio.ctx.resume();
+          if (audio.ctx.state === 'suspended' && audio.ctx.resume) audio.ctx.resume().catch(function () {});
           startDrone();
         }
       } else if (audio && audio.ctx.suspend) {
         stopDrone();
-        audio.ctx.suspend();
+        audio.ctx.suspend().catch(function () {});
       }
     }
     function isSound() { return soundOn; }
@@ -962,7 +1020,7 @@
       BEASTS: BEASTS, pickBeast: pickBeast, decorateLogLine: decorateLogLine,
       ingestLogs: ingestLogs, getBeastCount: getBeastCount,
       celebrateBreakthrough: celebrateBreakthrough, sample: sample, sparkSize: sparkSize,
-      sparkMarkup: sparkMarkup, donutMarkup: donutMarkup, powerMarkup: powerMarkup,
+      sparkMarkup: sparkMarkup, donutMarkup: donutMarkup, powerMarkup: powerMarkup, resetLife: resetLife,
       LOG_ICON: LOG_ICON, iconFor: iconFor,
       setSound: setSound, isSound: isSound, __audioCtx: __audioCtx,
     };

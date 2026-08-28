@@ -95,6 +95,7 @@
 - rAF 生命周期：进入观景启动 → 切回低调停止 → `visibilitychange` 隐藏暂停/显示恢复；任何异常 try/catch 包裹，rAF 循环不因单帧错误崩溃
 - 妖兽名选取用 `Math.random`，只影响显示文案不影响数值
 - 测试钩子：UI 层导出 `Game.__ui = { setScenic(bool), isScenic(), pickBeast(realmIdx), getScenicRoot() }` 供 vm 冒烟测试访问闭包内部（仅供测试，不影响游戏行为）
+- 有意偏差（最终评审修正）：低调模式日志渲染从「每 tick 重放」修正为「追加式」（renderedCount 游标修复）——原 lastText 过滤只排除最后一行、旧行每 tick 重放（60 节点上限掩盖），观景模式装饰文本使该过滤恒不命中导致战斗行与飘字每 tick 重复；修正为只渲染新增行，严格改进，记录为有意偏差
 
 ## 9. 测试
 
