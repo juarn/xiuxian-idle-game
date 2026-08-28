@@ -39,8 +39,89 @@
   <script id="game-logic">
   (function () {
     'use strict';
-    // —— 后续任务在此填充逻辑层 ——
-    const Game = {};
+    // ===== 常量 =====
+    const REALMS = ['炼气','筑基','金丹','元婴','化神','炼虚','合体','大乘','渡劫'];
+    const SUB_STAGES = ['前期','中期','后期'];
+    const CONFIG = {
+      baseXiuwei: 10,        // 基础修为/秒
+      battleGain: 50,        // 战斗胜利基础修为
+      battleEvery: 5,        // 战斗间隔秒
+      gateBase: 50,          // 突破门槛基数
+      gateRate: 2.3,         // 门槛增长倍率
+      lifespan0: 1800,       // 初始寿元秒
+      battleLifespan: 2,     // 每次战斗寿元消耗
+      breakthroughLifespan: 60,
+      hp0: 100, hpRegen0: 1,
+      offlineRate: 0.8, offlineCap: 8 * 3600,
+      saveEvery: 10,
+    };
+    const GONGFA = {
+      jian: { name: '剑修', icon: '⚔️', tag: '道途', desc: '战力 +30% / 层；3 层后每层再 +50%' },
+      ti:   { name: '体修', icon: '🛡️', tag: '道途', desc: '寿元上限 +25% / 层；3 层联动：回复 +100%' },
+      dan:  { name: '丹修', icon: '💊', tag: '道途', desc: '血量回复 +50% / 层；3 层联动：战败不耗寿元' },
+      zhen: { name: '阵修', icon: '🧿', tag: '道途', desc: '修为效率 +25% / 层；3 层联动：突破门槛 -15%' },
+    };
+    const FABAO = {
+      taixu:    { name: '太虚镜', icon: '🪞', tag: '法宝', desc: '战斗胜利修为 ×2', unlock: 3 },
+      huntun:   { name: '混沌钟', icon: '🔔', tag: '法宝', desc: '寿元消耗 -20%', unlock: 6 },
+      zhuxian:  { name: '诛仙剑', icon: '🗡️', tag: '法宝', desc: '战力 +100%，寿元消耗 +10%', unlock: 9 },
+      linglong: { name: '玲珑塔', icon: '🗼', tag: '法宝', desc: '离线补偿上限 ×2', unlock: 12 },
+    };
+    const YIZE = {
+      yibo:    { name: '衣钵相传', icon: '📜', tag: '遗泽', desc: '随机保留前世 1 个功法' },
+      linggen: { name: '先天灵根', icon: '✨', tag: '遗泽', desc: '效率永久 +10%（跨世叠加）' },
+      suhui:   { name: '转世宿慧', icon: '🧠', tag: '遗泽', desc: '初始修为 = 前世最终修为 × 5%' },
+    };
+
+    // ===== 状态 =====
+    function newState(now) {
+      return {
+        world: 1, dao: 0, realmIdx: 0, xiuwei: 0,
+        lifespan: CONFIG.lifespan0, hp: CONFIG.hp0,
+        gongfa: { jian: 0, ti: 0, dan: 0, zhen: 0 },
+        fabao: [], linggen: 0, pending: [], logs: [],
+        lastTick: now, lastBattle: now,
+      };
+    }
+
+    // ===== 基础数值 =====
+    function realmLabel(idx) {
+      return REALMS[Math.floor(idx / 3)] + '·' + SUB_STAGES[idx % 3];
+    }
+    function formatNum(n) {
+      if (n < 1000) return String(Math.floor(n));
+      if (n < 1e6) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+      if (n < 1e9) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+      return (n / 1e9).toFixed(1).replace(/\.0$/, '') + 'B';
+    }
+    function gainMult(s) { return (1 + 0.25 * s.gongfa.zhen) * (1 + 0.1 * s.linggen); }
+    function effXiuwei(s) { return CONFIG.baseXiuwei * gainMult(s); }
+    function drainFactor(s) {
+      let f = 1;
+      if (s.fabao.includes('huntun')) f *= 0.8;
+      if (s.fabao.includes('zhuxian')) f *= 1.1;
+      return f;
+    }
+    function maxLifespan(s) { return Math.floor(CONFIG.lifespan0 * (1 + 0.25 * s.gongfa.ti)); }
+    function maxHp(s) { return CONFIG.hp0; }
+    function hpRegen(s) { return CONFIG.hpRegen0 * (1 + 0.5 * s.gongfa.dan + (s.gongfa.dan >= 3 ? 1 : 0)); }
+    function power(s) {
+      let p = 10 * (1 + 0.1 * s.realmIdx)
+        * (1 + 0.3 * s.gongfa.jian + (s.gongfa.jian >= 4 ? 0.5 * (s.gongfa.jian - 3) : 0));
+      if (s.fabao.includes('zhuxian')) p *= 2;
+      return p;
+    }
+    function gate(s) {
+      // Math.round 消浮点噪声：50 * 2.3^1 在 JS 中为 114.99999999999999
+      return Math.round(CONFIG.gateBase * Math.pow(CONFIG.gateRate, s.realmIdx)
+        * (s.gongfa.zhen >= 3 ? 0.85 : 1) * 100) / 100;
+    }
+
+    const Game = {
+      newState, realmLabel, formatNum, gainMult, effXiuwei,
+      drainFactor, maxLifespan, maxHp, hpRegen, power, gate,
+      CONFIG, REALMS, SUB_STAGES, GONGFA, FABAO, YIZE,
+    };
     const root = typeof window !== 'undefined' ? window : globalThis;
     root.Game = Game;
   })();
