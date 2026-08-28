@@ -117,9 +117,36 @@
         * (s.gongfa.zhen >= 3 ? 0.85 : 1) * 100) / 100;
     }
 
+    // ===== 战斗 =====
+    function beastPower(s, rng) {
+      return power(s) * (0.8 + 0.4 * rng());
+    }
+    function battle(s, now, rng) {
+      s.lastBattle = now;
+      if (s.hp < maxHp(s) * 0.3) {
+        s.logs.push({ t: now, text: '气血不足，闭关疗伤' });
+        return { closed: true };
+      }
+      const bp = power(s);
+      const beast = beastPower(s, rng);
+      if (beast <= bp) {
+        const gain = Math.floor(CONFIG.battleGain * gainMult(s)
+          * (s.fabao.includes('taixu') ? 2 : 1));
+        s.xiuwei += gain;
+        if (s.gongfa.dan < 3) s.lifespan -= CONFIG.battleLifespan;
+        s.logs.push({ t: now, text: '斩妖，+' + formatNum(gain) + ' 修为' });
+        return { win: true, gain };
+      }
+      s.hp = Math.max(1, s.hp - Math.ceil(maxHp(s) * 0.05));
+      if (s.gongfa.dan < 3) s.lifespan -= CONFIG.battleLifespan;
+      s.logs.push({ t: now, text: '战败，气血受损' });
+      return { win: false };
+    }
+
     const Game = {
       newState, realmLabel, formatNum, gainMult, effXiuwei,
       drainFactor, maxLifespan, maxHp, hpRegen, power, gate,
+      beastPower, battle,
       CONFIG, REALMS, SUB_STAGES, GONGFA, FABAO, YIZE,
     };
     const root = typeof window !== 'undefined' ? window : globalThis;
