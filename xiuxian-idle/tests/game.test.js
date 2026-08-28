@@ -981,3 +981,39 @@ test('音效：有 AudioContext stub 时启动/挂起', () => {
   Scenic.setSound(false);
   assert.equal(Scenic.__audioCtx().suspended, true, '关闭声音应挂起 ctx');
 });
+
+// ===== 观景模式集成验收（Task 6）=====
+// UI 级冒烟：复用上面的 loadScenicUI()（game-logic + game-scenic + game-ui 三块同沙箱，
+// DOM 桩含 canvas/classList/事件委托捕获），等价于 task-6-brief Step 1 的内联 harness——
+// brief 的内联沙箱用 __listeners 数组收集事件，loadScenicUI 用 state.domReady/state.keydown
+// 单槽捕获（每事件仅注册一个监听），断言目标一致，故不重复第三套近重复 harness。
+// 与 brief 的两处测试侧差异：
+// 1) brief 尾部 `const tickFns = sandbox.__listeners['keydown']` 为死代码（赋值未使用），
+//    其注释「模拟一次 tick」用真实 tick() 实现（观景开启下走完整 render 路径）；
+// 2) brief 的 setScenic 断言只查 isScenic()，此处补查 body.scenic class（setScenic 的实际 DOM 效果）。
+test('UI 集成冒烟：Game.__ui.setScenic 切换 body.scenic 且不抛错', () => {
+  const ui = loadScenicUI();
+  // 1) DOMContentLoaded 已注册（boot 经其触发）
+  assert.ok(ui.state.domReady, '应注册 DOMContentLoaded');
+  // 2) boot 不抛错，Game.__ui.setScenic/isScenic 已暴露
+  assert.doesNotThrow(() => ui.boot());
+  assert.equal(typeof ui.Game.__ui.setScenic, 'function');
+  assert.equal(typeof ui.Game.__ui.isScenic, 'function');
+  // 3) 进入观景：不抛错 + isScenic 为真 + body.scenic class 生效
+  assert.doesNotThrow(() => ui.Game.__ui.setScenic(true));
+  assert.equal(ui.Game.__ui.isScenic(), true);
+  assert.equal(ui.bodyClassList.has('scenic'), true);
+  // 4) 退出观景：不抛错 + 状态与 class 回退（无残留）
+  assert.doesNotThrow(() => ui.Game.__ui.setScenic(false));
+  assert.equal(ui.Game.__ui.isScenic(), false);
+  assert.equal(ui.bodyClassList.has('scenic'), false);
+  // 5) keydown（Alt+W）监听已注册
+  assert.equal(typeof ui.state.keydown, 'function', '应注册 keydown 监听');
+  // 6) 观景开启下 tick 前进（时间推进）不抛错：走完整 render 路径
+  ui.Game.__ui.setScenic(true);
+  ui.setNow(1000);
+  assert.doesNotThrow(() => ui.tick());
+  ui.setNow(2000);
+  assert.doesNotThrow(() => ui.tick());
+  assert.equal(ui.Game.__ui.isScenic(), true);
+});

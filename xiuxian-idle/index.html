@@ -33,7 +33,12 @@
   body.scenic #sound-btn { cursor: pointer; margin-left: 8px; opacity: 0.7; }
   body.scenic #sound-btn:hover { opacity: 1; }
   body.scenic { background: #0b1020; }
-  body.scenic #log { position: relative; }
+  /* 观景 canvas 只在不打扰 UI 时显示：低调模式隐藏（退出观景后无残留帧），观景模式置底 */
+  #scenic-bg { display: none; }
+  body.scenic #scenic-bg { display: block; }
+  /* 静态 UI（状态栏/日志/页脚）须在 z-index:0 的 canvas 之上：positioned + z-index:1 */
+  body.scenic #status, body.scenic #foot { position: relative; z-index: 1; }
+  body.scenic #log { position: relative; z-index: 1; }
   .bfloat {
     position: absolute; pointer-events: none; font-family: "JetBrains Mono", Consolas, monospace;
     font-size: 14px; font-weight: 600; animation: bfloat-rise 1.2s ease-out forwards; z-index: 5;
