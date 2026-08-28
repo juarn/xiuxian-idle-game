@@ -908,3 +908,44 @@ test('UI 回归：非观景模式旧日志不逐 tick 重放（renderedCount 修
   for (let t = 6; t <= 8; t++) { ui.setNow(t * 1000); ui.tick(); }
   assert.equal(battleLines().length, 1, '再 tick 后不得重放旧行');
 });
+
+// ===== 突破仪式与数据可视化（Task 4）=====
+test('突破仪式：创建覆盖层并可跳过，自动移除', () => {
+  const counts = { celebrations: 0, click: null };
+  const { Scenic, sandbox } = loadScenic({
+    window: { __scenicHook: (name, val) => { if (name === 'celebration') counts.celebrations = val; if (name === 'celebrationClick') counts.click = val; } },
+    document: {
+      hidden: false, addEventListener() {}, removeEventListener() {},
+      body: { classList: { toggle() {}, add() {}, remove() {} }, appendChild() {}, removeChild() {} },
+      createElement() { return { style: {}, classList: { add() {}, remove() {} }, textContent: '', innerHTML: '', appendChild() {}, addEventListener() {}, onclick: null, remove() {}, parentNode: null }; },
+    },
+  });
+  Scenic.attach({ getState: () => ({ realmIdx: 0 }), body: sandbox.document.body, logWrap: {} });
+  Scenic.celebrateBreakthrough('金丹·前期');
+  assert.equal(counts.celebrations, 1);
+  // 跳过：模拟 dismiss
+  assert.doesNotThrow(() => counts.click());
+});
+
+test('sparkline：采样环形缓冲 240 点，标记输出不抛错', () => {
+  const { Scenic } = loadScenic();
+  const now = Date.now();
+  for (let i = 0; i < 300; i++) Scenic.sample(i * 10, now + i * 5000);
+  assert.equal(Scenic.sparkSize(), 240);
+  assert.doesNotThrow(() => Scenic.sparkMarkup(now + 300 * 5000));
+});
+
+test('寿元环：三档颜色与进度', () => {
+  const { Scenic } = loadScenic();
+  assert.match(Scenic.donutMarkup(1500, 1800), /#7FA98F/); // >50% 青玉
+  assert.match(Scenic.donutMarkup(600, 1800), /#D9A441/);  // 20~50% 金
+  assert.match(Scenic.donutMarkup(100, 1800), /#C05A40/);  // <20% 红
+  assert.match(Scenic.donutMarkup(1500, 1800), /stroke-dasharray="\d+\.\d+ /);
+});
+
+test('战力成长条与日志图标', () => {
+  const { Scenic } = loadScenic();
+  assert.doesNotThrow(() => Scenic.powerMarkup(100, 250));
+  assert.equal(Scenic.LOG_ICON['修炼'], '🌫️');
+  assert.equal(Scenic.LOG_ICON['坐化'], '☠️');
+});

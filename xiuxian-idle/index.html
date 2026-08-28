@@ -41,6 +41,29 @@
   @keyframes bfloat-rise { 0% { opacity: 0; transform: translateY(6px); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-34px); } }
   body.scenic #hp-bar, body.scenic .bar i { transition: width .5s ease; }
   body.scenic #hp-bar.damaged { background: rgba(217, 122, 122, 0.5); }
+  .celebration {
+    position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
+    background: radial-gradient(circle, rgba(255, 215, 130, 0.35) 0%, rgba(0, 0, 0, 0.55) 70%);
+    animation: celeb-flash 0.5s ease-out both; cursor: pointer;
+  }
+  @keyframes celeb-flash { 0% { opacity: 0; } 100% { opacity: 1; } }
+  .celeb-text {
+    font-family: "Noto Serif SC", serif; font-size: 3rem; font-weight: 900; color: #F5E3B8;
+    text-shadow: 0 0 24px rgba(255, 215, 130, 0.8); letter-spacing: 0.2em; animation: celeb-pop 0.6s ease-out both;
+  }
+  @keyframes celeb-pop { 0% { transform: scale(0.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+  .celeb-ring {
+    position: absolute; width: 300px; height: 300px; border-radius: 50%;
+    border: 2px solid rgba(255, 215, 130, 0.6); animation: celeb-spin 2.4s linear infinite;
+    box-shadow: 0 0 40px rgba(255, 200, 100, 0.4), inset 0 0 40px rgba(255, 200, 100, 0.25);
+  }
+  @keyframes celeb-spin { to { transform: rotate(360deg); } }
+  body.scenic .spark { display: inline-block; vertical-align: middle; margin-left: 8px; }
+  body.scenic .donut { display: inline-block; vertical-align: middle; }
+  body.scenic .pwr { display: inline-block; width: 70px; height: 6px; background: var(--line); border-radius: 3px; vertical-align: middle; margin-left: 8px; }
+  body.scenic .pwr i { display: block; height: 100%; background: var(--acc); border-radius: 3px; transition: width .4s ease; }
+  body.scenic #log p { padding-left: 0; }
+  body.scenic #log p::before { content: attr(data-ico); margin-right: 6px; }
 </style>
 </head>
 <body>
@@ -371,6 +394,10 @@
         try {
           var now = Date.now();
           Game.advance(s, now / 1000, Math.random);
+          if (scenic && window.Scenic) {
+            sampleTick++;
+            if (sampleTick % 5 === 0) window.Scenic.sample(s.xiuwei, Date.now());
+          }
           if (now - lastSave >= Game.CONFIG.saveEvery * 1000) {
             Game.save(s, storage);
             lastSave = now;
@@ -387,13 +414,23 @@
       function render() {
         var el = function (id) { return document.getElementById(id); };
         var status = el('status');
+        var lifeHTML = scenic && window.Scenic
+          ? window.Scenic.donutMarkup(s.lifespan, Game.maxLifespan(s))
+          : '<span class="bar"><i style="width:' + Math.max(0, Math.min(100, s.lifespan / Game.maxLifespan(s) * 100)) + '%"></i></span>';
+        // 修为 span 的 </b> 由两个分支自带：非观景需把「/ 门槛」留在 <b> 外（保持原标记逐字节不变）
+        var xiuweiHTML = scenic && window.Scenic
+          ? Game.formatNum(s.xiuwei) + window.Scenic.sparkMarkup(Date.now()) + '</b>'
+          : Game.formatNum(s.xiuwei) + '</b> / ' + Game.formatNum(Game.gate(s));
+        var pwrHTML = scenic && window.Scenic
+          ? Game.formatNum(Game.power(s)) + window.Scenic.powerMarkup(Game.power(s), s.xiuwei)
+          : Game.formatNum(Game.power(s));
         status.innerHTML =
           '<span>第 <b>' + s.world + '</b> 世</span>' +
           '<span>境界 <b>' + Game.realmLabel(s.realmIdx) + '</b></span>' +
           '<span>寿元 <b>' + Math.ceil(s.lifespan) + 's</b>' +
-            '<span class="bar"><i style="width:' + Math.max(0, Math.min(100, s.lifespan / Game.maxLifespan(s) * 100)) + '%"></i></span></span>' +
-          '<span>修为 <b>' + Game.formatNum(s.xiuwei) + '</b> / ' + Game.formatNum(Game.gate(s)) + '</span>' +
-          '<span>战力 <b>' + Game.formatNum(Game.power(s)) + '</b></span>' +
+            lifeHTML + '</span>' +
+          '<span>修为 <b>' + xiuweiHTML + '</span>' +
+          '<span>战力 <b>' + pwrHTML + '</b></span>' +
           '<span>道行 <b>' + Game.formatNum(s.dao) + '</b></span>' +
           '<span id="scenic-btn" title="观景模式 (Alt+W)">观</span>';
 
@@ -416,6 +453,9 @@
           for (var j = 0; j < newLogs.length; j++) {
             var p = document.createElement('p');
             p.textContent = newLogs[j].display;
+            if (scenic && window.Scenic) {
+              p.setAttribute('data-ico', window.Scenic.iconFor(newLogs[j].display));
+            }
             if (j === newLogs.length - 1) p.className = 'hot';
             logBox.appendChild(p);
           }
@@ -434,6 +474,7 @@
       }
       // ===== 观景模式切换 =====
       var scenic = false;
+      var sampleTick = 0; // 观景模式修为采样节拍：每 5 tick 采样一次
       var renderedCount = 0; // 已渲染日志游标：render 只处理其后新增的行（修复：原 lastText 过滤在观景模式对不上装饰文本 → 每 tick 重放）
       function setScenic(on) {
         scenic = !!on;
@@ -471,6 +512,7 @@
           card.onclick = function (opt) { return function () {
             Game.applyBreakthrough(s, opt, Math.random, Date.now() / 1000);
             Game.save(s, storage);
+            if (scenic && window.Scenic) window.Scenic.celebrateBreakthrough(Game.realmLabel(s.realmIdx));
             render();
           }; }(o);
           host.appendChild(card);
@@ -652,6 +694,86 @@
       }
     }
     function getBeastCount() { return BEASTS.length; }
+
+    // ===== 突破仪式 =====
+    function celebrateBreakthrough(label) {
+      if (!deps || !deps.body) return;
+      var ov = document.createElement('div');
+      ov.className = 'celebration';
+      ov.innerHTML = '<div class="celeb-ring"></div><div class="celeb-text">' + label + '</div>';
+      deps.body.appendChild(ov);
+      var done = false;
+      function dismiss() {
+        if (done) return;
+        done = true;
+        if (ov.parentNode) ov.parentNode.removeChild(ov);
+        document.removeEventListener('keydown', skip);
+      }
+      function skip(e) {
+        if (e.key === 'Enter' || e.key === 'Escape') dismiss();
+      }
+      ov.addEventListener('click', dismiss);
+      document.addEventListener('keydown', skip);
+      setTimeout(dismiss, 2000);
+      if (typeof window.__scenicHook === 'function') {
+        window.__scenicHook('celebration', 1);
+        window.__scenicHook('celebrationClick', dismiss);
+      }
+    }
+
+    // ===== 数据可视化 =====
+    var spark = [];
+    var sparkSizeCap = 240;
+    function sample(xiuwei, now) {
+      spark.push({ t: now, v: xiuwei });
+      if (spark.length > sparkSizeCap) spark.shift();
+    }
+    function sparkSize() { return spark.length; }
+    function sparkMarkup(now) {
+      var cutoff = now - 20 * 60 * 1000;
+      var pts = spark.filter(function (p) { return p.t >= cutoff; });
+      if (pts.length < 2) return '<svg class="spark" viewBox="0 0 160 40" width="160" height="40" aria-hidden="true"></svg>';
+      var min = pts[0].v, max = pts[0].v;
+      pts.forEach(function (p) { if (p.v < min) min = p.v; if (p.v > max) max = p.v; });
+      var span = (max - min) || 1;
+      var step = 160 / (pts.length - 1);
+      var d = '';
+      var area = 'M0 40 ';
+      for (var i = 0; i < pts.length; i++) {
+        var x = (i * step).toFixed(1);
+        var y = (38 - ((pts[i].v - min) / span) * 34).toFixed(1);
+        d += (i === 0 ? 'M' : 'L') + x + ' ' + y + ' ';
+        area += 'L' + x + ' ' + y + ' ';
+      }
+      area += 'L160 40 Z';
+      var c = themeFor(deps && deps.getState ? (deps.getState().realmIdx || 0) : 0);
+      return '<svg class="spark" viewBox="0 0 160 40" width="160" height="40" aria-hidden="true">' +
+        '<path d="' + area + '" fill="' + c + '" opacity="0.15"/>' +
+        '<path d="' + d + '" fill="none" stroke="' + c + '" stroke-width="1.6"/>' +
+        '</svg>';
+    }
+    function donutMarkup(life, maxLife) {
+      var p = Math.max(0, Math.min(1, (life || 0) / (maxLife || 1)));
+      var color = p > 0.5 ? '#7FA98F' : p > 0.2 ? '#D9A441' : '#C05A40';
+      var r = 17, c = 2 * Math.PI * r;
+      return '<svg class="donut" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">' +
+        '<circle cx="24" cy="24" r="' + r + '" fill="none" stroke="var(--line)" stroke-width="5"/>' +
+        '<circle cx="24" cy="24" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="5" stroke-linecap="round" ' +
+        'stroke-dasharray="' + (c * p).toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 24 24)"/>' +
+        '</svg>';
+    }
+    var peakPower = 0;
+    function powerMarkup(power, peak) {
+      if (power > peakPower) peakPower = power;
+      var ref = Math.max(peakPower, peak || 0, power);
+      var pct = Math.max(2, Math.min(100, (power / ref) * 100));
+      return '<span class="pwr"><i style="width:' + pct.toFixed(0) + '%"></i></span>';
+    }
+    var LOG_ICON = { 修炼: '🌫️', 战斗: '⚔️', 突破: '✨', 坐化: '☠️', 遗泽: '📿', 闭关: '🧘' };
+    function iconFor(text) {
+      for (var k in LOG_ICON) if (text.indexOf(k) === 0 || text.indexOf(k) >= 0) return LOG_ICON[k];
+      return '';
+    }
     function frame(ts) {
       if (!scenicOn) return;
       try {
@@ -755,6 +877,9 @@
       debugFrame: function (t) { draw(t || 0); },
       BEASTS: BEASTS, pickBeast: pickBeast, decorateLogLine: decorateLogLine,
       ingestLogs: ingestLogs, getBeastCount: getBeastCount,
+      celebrateBreakthrough: celebrateBreakthrough, sample: sample, sparkSize: sparkSize,
+      sparkMarkup: sparkMarkup, donutMarkup: donutMarkup, powerMarkup: powerMarkup,
+      LOG_ICON: LOG_ICON, iconFor: iconFor,
     };
   })();
   </script>
