@@ -62,7 +62,7 @@ test('战力（含剑修联动与诛仙剑）', () => {
 test('突破门槛（含阵修联动）', () => {
   const Game = loadGame();
   assert.equal(Game.gate(S()), 50);
-  assert.equal(Game.gate({ ...S(), realmIdx: 1 }), 115);
+  assert.equal(Game.gate({ ...S(), realmIdx: 1 }), 100); // gateRate 2.0（Task 10 节奏验收调整）
   assert.equal(Game.gate({ ...S(), gongfa: { jian:0, ti:0, dan:0, zhen:3 } }), 42.5);
 });
 
@@ -374,4 +374,13 @@ test('内存存储降级实现', () => {
   assert.equal(st.getItem('a'), '1');
   st.removeItem('a');
   assert.equal(st.getItem('a'), null);
+});
+
+// ===== 节奏目标（Task 10 平衡验收）=====
+test('节奏目标：前 5 次突破合计 ≤ 3 分钟（效率 10/s 基准）', () => {
+  const Game = loadGame();
+  // 保守估算：仅挂机修为（无战斗加成），每次突破后效率按 0.25×阵修/次上限估计
+  const t = n => Game.CONFIG.gateBase * Math.pow(Game.CONFIG.gateRate, n) / Game.CONFIG.baseXiuwei;
+  const sum = [0, 1, 2, 3, 4].map(t).reduce((a, b) => a + b, 0);
+  assert.ok(sum <= 180, '前5次突破合计秒数超限: ' + sum);
 });
