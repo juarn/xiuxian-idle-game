@@ -195,11 +195,40 @@
       }
     }
 
+    // ===== 突破抉择 =====
+    function rollBreakthroughChoices(s, rng) {
+      const pool = [];
+      for (const k of Object.keys(GONGFA)) pool.push({ type: 'gongfa', key: k, ...GONGFA[k] });
+      for (const k of Object.keys(FABAO)) {
+        if (s.realmIdx >= FABAO[k].unlock && !s.fabao.includes(k)) {
+          pool.push({ type: 'fabao', key: k, ...FABAO[k] });
+        }
+      }
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+      }
+      return pool.slice(0, 3);
+    }
+    function applyBreakthrough(s, opt, rng, now) {
+      if (s.pending.some(p => p.type === 'yize')) autoYize(s, rng, now);
+      if (opt.type === 'gongfa') s.gongfa[opt.key] += 1;
+      if (opt.type === 'fabao') s.fabao.push(opt.key);
+      const from = realmLabel(s.realmIdx);
+      s.realmIdx += 1;
+      s.lifespan = Math.max(1, s.lifespan - CONFIG.breakthroughLifespan);
+      s.pending = s.pending.filter(p => p.type !== 'breakthrough');
+      s.lastTick = now;
+      s.lastBattle = now;
+      s.logs.push({ t: now, text: '突破 ' + from + ' → ' + realmLabel(s.realmIdx) + '（' + opt.name + '）' });
+    }
+
     const Game = {
       newState, realmLabel, formatNum, gainMult, effXiuwei,
       drainFactor, maxLifespan, maxHp, hpRegen, power, gate,
       beastPower, battle,
       reincarnate, rollYizeChoices, applyYize, autoYize,
+      rollBreakthroughChoices, applyBreakthrough,
       CONFIG, REALMS, SUB_STAGES, GONGFA, FABAO, YIZE,
     };
     const root = typeof window !== 'undefined' ? window : globalThis;

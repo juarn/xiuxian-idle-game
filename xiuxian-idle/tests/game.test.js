@@ -188,3 +188,49 @@ test('autoYize：挂起未决时随机兜底', () => {
   assert.equal(s.linggen, 1);
   assert.ok(!s.pending.some(p => p.type === 'yize'));
 });
+
+// ===== 突破抉择测试 =====
+test('突破抉择池：3 项不重复', () => {
+  const Game = loadGame();
+  const s = S();
+  const opts = Game.rollBreakthroughChoices(s, () => 0.99);
+  assert.equal(opts.length, 3);
+  assert.equal(new Set(opts.map(o => o.key)).size, 3);
+});
+
+test('突破抉择池：法宝按境界解锁且不重复出现', () => {
+  const Game = loadGame();
+  const s = { ...S(), realmIdx: 3, fabao: ['taixu'] };
+  const opts = Game.rollBreakthroughChoices(s, () => 0.99);
+  assert.ok(opts.some(o => o.key === 'huntun') === false); // unlock 6 > 3
+  assert.ok(!opts.some(o => o.key === 'taixu'));            // 已拥有
+  const s2 = { ...S(), realmIdx: 6 };
+  // 注：rng=0.99 时 Fisher-Yates 每步都自交换（floor(0.99*(i+1))===i），
+  // 池序保持插入序、前 3 全是功法，huntun 永远不出现；改用 0.5 保证 huntun 进入前 3。
+  assert.ok(Game.rollBreakthroughChoices(s2, () => 0.5).some(o => o.key === 'huntun'));
+});
+
+test('突破：功法叠加与境界推进', () => {
+  const Game = loadGame();
+  const s = S();
+  Game.applyBreakthrough(s, { type: 'gongfa', key: 'jian', name: '剑修' }, () => 0, 1000);
+  assert.equal(s.gongfa.jian, 1);
+  assert.equal(s.realmIdx, 1);
+  assert.equal(s.lifespan, 1740);
+  assert.ok(!s.pending.some(p => p.type === 'breakthrough'));
+});
+
+test('突破：法宝唯一获取', () => {
+  const Game = loadGame();
+  const s = { ...S(), realmIdx: 3 };
+  Game.applyBreakthrough(s, { type: 'fabao', key: 'taixu', name: '太虚镜' }, () => 0, 1000);
+  assert.deepEqual(s.fabao, ['taixu']);
+});
+
+test('突破时自动兜底未决遗泽', () => {
+  const Game = loadGame();
+  const s = { ...S(), pending: [{ type: 'yize', options: [{ key: 'linggen', name: '先天灵根' }] }] };
+  Game.applyBreakthrough(s, { type: 'gongfa', key: 'dan', name: '丹修' }, () => 0, 1000);
+  assert.equal(s.linggen, 1);
+  assert.ok(!s.pending.some(p => p.type === 'yize'));
+});
