@@ -30,6 +30,8 @@
   #debug.show { display:inline; }
   #scenic-btn { cursor: pointer; color: var(--dim); border: 1px solid var(--line); border-radius: 3px; padding: 1px 8px; font-size: 11px; user-select: none; }
   #scenic-btn:hover { color: var(--acc); border-color: var(--acc); }
+  body.scenic #sound-btn { cursor: pointer; margin-left: 8px; opacity: 0.7; }
+  body.scenic #sound-btn:hover { opacity: 1; }
   body.scenic { background: #0b1020; }
   body.scenic #log { position: relative; }
   .bfloat {
@@ -432,7 +434,8 @@
           '<span>修为 <b>' + xiuweiHTML + '</span>' +
           '<span>战力 <b>' + pwrHTML + '</b></span>' +
           '<span>道行 <b>' + Game.formatNum(s.dao) + '</b></span>' +
-          '<span id="scenic-btn" title="观景模式 (Alt+W)">观</span>';
+          '<span id="scenic-btn" title="观景模式 (Alt+W)">观</span>' +
+          '<span id="sound-btn" style="' + (scenic ? '' : 'display:none') + '">' + (window.Scenic && window.Scenic.isSound() ? '🔊' : '🔇') + '</span>';
 
         var logBox = el('log');
         // 只取 renderedCount 之后的新行（上限 50 保留）；连续重复合并以「渲染文本」为基准——
@@ -480,6 +483,8 @@
         scenic = !!on;
         document.body.classList.toggle('scenic', scenic);
         if (window.Scenic) window.Scenic.setScenic(scenic);
+        // 低调模式强制静音：退出观景即停掉环境音（开关状态同步关闭）
+        if (!on && window.Scenic && window.Scenic.isSound()) window.Scenic.setSound(false);
         render();
       }
       function initScenic() {
@@ -490,7 +495,13 @@
         // 重建 status.innerHTML 会替换按钮元素本身——旧实现 onclick 被 if(btn) 守卫静默跳过，
         // 即便挂上也会在 1 秒内失效（审查发现的重要缺陷）。
         document.getElementById('status').addEventListener('click', function (e) {
-          if (e.target && e.target.id === 'scenic-btn') setScenic(!scenic);
+          if (e.target && e.target.id === 'sound-btn') {
+            var next = !window.Scenic.isSound();
+            window.Scenic.setSound(next);
+            render();
+          } else if (e.target && e.target.id === 'scenic-btn') {
+            setScenic(!scenic);
+          }
         });
         window.addEventListener('keydown', function (e) {
           if (e.altKey && (e.key === 'w' || e.key === 'W')) { e.preventDefault(); setScenic(!scenic); }
@@ -697,6 +708,7 @@
 
     // ===== 突破仪式 =====
     function celebrateBreakthrough(label) {
+      if (soundOn) playChime();
       if (!deps || !deps.body) return;
       var ov = document.createElement('div');
       ov.className = 'celebration';
@@ -774,6 +786,70 @@
       for (var k in LOG_ICON) if (text.indexOf(k) === 0 || text.indexOf(k) >= 0) return LOG_ICON[k];
       return '';
     }
+
+    // ===== 音效 =====
+    var soundOn = false;
+    var audio = null;
+    function __audioCtx() { return audio ? audio.ctx : null; }
+    function ensureAudio() {
+      if (audio) return;
+      var AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
+      if (!AC) return;
+      var ctx = new AC();
+      var master = ctx.createGain();
+      master.gain.value = 0.15;
+      master.connect(ctx.destination);
+      audio = { ctx: ctx, master: master, oscs: [], startedAt: 0 };
+    }
+    function startDrone() {
+      if (!audio || audio.oscs.length) return;
+      var o1 = audio.ctx.createOscillator();
+      o1.type = 'sine'; o1.frequency.value = 110;
+      var o2 = audio.ctx.createOscillator();
+      o2.type = 'sine'; o2.frequency.value = 165; o2.detune.value = 4;
+      var g = audio.ctx.createGain();
+      g.gain.value = 0.05;
+      var lp = audio.ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 320;
+      o1.connect(lp); o2.connect(lp); lp.connect(g); g.connect(audio.master);
+      o1.start(); o2.start();
+      audio.oscs = [o1, o2];
+    }
+    function stopDrone() {
+      if (!audio) return;
+      audio.oscs.forEach(function (o) { try { o.stop(); } catch (e) {} });
+      audio.oscs = [];
+    }
+    function playChime() {
+      if (!audio) return;
+      var t0 = audio.ctx.currentTime;
+      [523.25, 659.25, 783.99].forEach(function (f, i) {
+        var o = audio.ctx.createOscillator();
+        o.type = 'sine'; o.frequency.value = f;
+        var g = audio.ctx.createGain();
+        g.gain.setValueAtTime(0, t0 + i * 0.09);
+        g.gain.linearRampToValueAtTime(0.08, t0 + i * 0.09 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.09 + 1.2);
+        o.connect(g); g.connect(audio.master);
+        o.start(t0 + i * 0.09);
+        o.stop(t0 + i * 0.09 + 1.3);
+      });
+    }
+    function setSound(on) {
+      soundOn = !!on;
+      if (soundOn) {
+        ensureAudio();
+        if (audio) {
+          if (audio.ctx.state === 'suspended' && audio.ctx.resume) audio.ctx.resume();
+          startDrone();
+        }
+      } else if (audio && audio.ctx.suspend) {
+        stopDrone();
+        audio.ctx.suspend();
+      }
+    }
+    function isSound() { return soundOn; }
+
     function frame(ts) {
       if (!scenicOn) return;
       try {
@@ -858,6 +934,9 @@
         if (rafId == null) rafId = requestAnimationFrame(frame);
       } else {
         if (rafId != null) { cancelAnimationFrame(rafId); rafId = null; }
+        // 观景退出不自动改动开关状态（低调强制静音由 game-ui 的 setScenic 负责），
+        // 但声音已关时兜底停掉残留垫音
+        if (!soundOn) { stopDrone(); }
       }
     }
     function isScenic() { return scenicOn; }
@@ -880,6 +959,7 @@
       celebrateBreakthrough: celebrateBreakthrough, sample: sample, sparkSize: sparkSize,
       sparkMarkup: sparkMarkup, donutMarkup: donutMarkup, powerMarkup: powerMarkup,
       LOG_ICON: LOG_ICON, iconFor: iconFor,
+      setSound: setSound, isSound: isSound, __audioCtx: __audioCtx,
     };
   })();
   </script>

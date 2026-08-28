@@ -949,3 +949,35 @@ test('战力成长条与日志图标', () => {
   assert.equal(Scenic.LOG_ICON['修炼'], '🌫️');
   assert.equal(Scenic.LOG_ICON['坐化'], '☠️');
 });
+
+// ===== 观景音效（Task 5）=====
+test('音效：无 AudioContext 环境静默降级', () => {
+  const { Scenic } = loadScenic();
+  assert.doesNotThrow(() => Scenic.setSound(true));
+  assert.equal(Scenic.isSound(), true);
+  Scenic.setSound(false);
+  assert.equal(Scenic.isSound(), false);
+});
+
+test('音效：有 AudioContext stub 时启动/挂起', () => {
+  class StubOsc {
+    constructor() { this.frequency = { value: 0 }; this.type = ''; this.detune = { value: 0 }; }
+    connect() {} start() {} stop() {}
+  }
+  class StubGain { constructor() { this.gain = { value: 0 }; } connect() {} }
+  class StubFilter { constructor() { this.frequency = { value: 0 }; } connect() {} }
+  class StubCtx {
+    constructor() { this.currentTime = 0; this.destination = {}; this.suspended = false; this.oscs = 0; }
+    createOscillator() { this.oscs++; return new StubOsc(); }
+    createGain() { return new StubGain(); }
+    createBiquadFilter() { return new StubFilter(); }
+    suspend() { this.suspended = true; return Promise.resolve(); }
+    resume() { this.suspended = false; return Promise.resolve(); }
+  }
+  const { Scenic } = loadScenic({ window: { AudioContext: StubCtx } });
+  Scenic.attach({ getState: () => ({ realmIdx: 0 }), body: {} });
+  Scenic.setSound(true);
+  assert.ok(Scenic.__audioCtx() instanceof StubCtx, '应创建 AudioContext');
+  Scenic.setSound(false);
+  assert.equal(Scenic.__audioCtx().suspended, true, '关闭声音应挂起 ctx');
+});
