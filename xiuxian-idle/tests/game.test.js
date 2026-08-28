@@ -133,3 +133,58 @@ test('血量 <30% 闭关：无消耗', () => {
   assert.equal(s.xiuwei, 0);
   assert.equal(s.lifespan, 1800);
 });
+
+// ===== 轮回与遗泽测试 =====
+test('坐化转世：道行结算与状态重置', () => {
+  const Game = loadGame();
+  const s = { ...S(), realmIdx: 5, xiuwei: 9999, gongfa: { jian: 2, ti: 1, dan: 0, zhen: 0 }, fabao: ['taixu'] };
+  Game.reincarnate(s, 1000, () => 0.5);
+  assert.equal(s.dao, 50);
+  assert.equal(s.world, 2);
+  assert.equal(s.realmIdx, 0);
+  assert.equal(s.xiuwei, 0);
+  assert.equal(s.gongfa.jian, 0);
+  assert.equal(s.fabao.length, 0);
+  assert.equal(s.prevGongfa.jian, 2);
+  assert.equal(s.prevXiuwei, 9999);
+  assert.ok(s.pending.some(p => p.type === 'yize'));
+});
+
+test('遗泽池：无功法时不含衣钵相传', () => {
+  const Game = loadGame();
+  const s = { ...S(), prevGongfa: { jian: 0, ti: 0, dan: 0, zhen: 0 }, prevXiuwei: 1000 };
+  const opts = Game.rollYizeChoices(s);
+  assert.ok(opts.some(o => o.key === 'linggen'));
+  assert.ok(opts.some(o => o.key === 'suhui'));
+  assert.ok(!opts.some(o => o.key === 'yibo'));
+});
+
+test('遗泽：先天灵根跨世叠加', () => {
+  const Game = loadGame();
+  const s = { ...S(), prevGongfa: { jian: 0, ti: 0, dan: 0, zhen: 0 } };
+  Game.applyYize(s, { key: 'linggen', name: '先天灵根' }, () => 0, 1000);
+  assert.equal(s.linggen, 1);
+  assert.ok(!s.pending.some(p => p.type === 'yize'));
+});
+
+test('遗泽：衣钵相传随机保留一个功法', () => {
+  const Game = loadGame();
+  const s = { ...S(), prevGongfa: { jian: 2, ti: 0, dan: 0, zhen: 0 } };
+  Game.applyYize(s, { key: 'yibo', name: '衣钵相传' }, () => 0, 1000);
+  assert.equal(s.gongfa.jian, 1);
+});
+
+test('遗泽：转世宿慧带入 5% 修为', () => {
+  const Game = loadGame();
+  const s = { ...S(), prevXiuwei: 10000 };
+  Game.applyYize(s, { key: 'suhui', name: '转世宿慧' }, () => 0, 1000);
+  assert.equal(s.xiuwei, 500);
+});
+
+test('autoYize：挂起未决时随机兜底', () => {
+  const Game = loadGame();
+  const s = { ...S(), pending: [{ type: 'yize', options: [{ key: 'linggen', name: '先天灵根' }] }] };
+  Game.autoYize(s, () => 0, 1000);
+  assert.equal(s.linggen, 1);
+  assert.ok(!s.pending.some(p => p.type === 'yize'));
+});

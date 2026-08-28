@@ -143,10 +143,63 @@
       return { win: false };
     }
 
+    // ===== 轮回与遗泽 =====
+    function rollYizeChoices(s) {
+      const opts = [];
+      if (s.prevGongfa && Object.values(s.prevGongfa).some(v => v > 0)) {
+        opts.push({ type: 'yize', key: 'yibo', ...YIZE.yibo });
+      }
+      opts.push({ type: 'yize', key: 'linggen', ...YIZE.linggen });
+      opts.push({
+        type: 'yize', key: 'suhui', ...YIZE.suhui,
+        note: '≈ ' + formatNum(Math.floor((s.prevXiuwei || 0) * 0.05)) + ' 修为',
+      });
+      return opts;
+    }
+    function reincarnate(s, now, rng) {
+      const gain = s.realmIdx * 10;
+      s.dao += gain;
+      s.prevGongfa = { ...s.gongfa };
+      s.prevXiuwei = s.xiuwei;
+      s.world += 1;
+      s.realmIdx = 0;
+      s.xiuwei = 0;
+      s.hp = CONFIG.hp0;
+      s.lifespan = CONFIG.lifespan0;
+      s.gongfa = { jian: 0, ti: 0, dan: 0, zhen: 0 };
+      s.fabao = [];
+      s.pending = [];
+      s.logs.push({ t: now, text: '第 ' + s.world + ' 世 · 坐化转世，道行 +' + gain });
+      s.pending.push({ type: 'yize', options: rollYizeChoices(s) });
+      s.lastTick = now;
+      s.lastBattle = now;
+    }
+    function applyYize(s, opt, rng, now) {
+      if (opt.key === 'yibo') {
+        const keys = Object.keys(s.prevGongfa).filter(k => s.prevGongfa[k] > 0);
+        const k = keys[Math.floor(rng() * keys.length)];
+        s.gongfa[k] += 1;
+      } else if (opt.key === 'linggen') {
+        s.linggen += 1;
+      } else if (opt.key === 'suhui') {
+        s.xiuwei += Math.floor((s.prevXiuwei || 0) * 0.05);
+      }
+      s.pending = s.pending.filter(p => p.type !== 'yize');
+      s.logs.push({ t: now, text: '遗泽：' + opt.name });
+    }
+    function autoYize(s, rng, now) {
+      const y = s.pending.find(p => p.type === 'yize');
+      if (y) {
+        s.logs.push({ t: now, text: '遗泽未决，天意随机' });
+        applyYize(s, y.options[Math.floor(rng() * y.options.length)], rng, now);
+      }
+    }
+
     const Game = {
       newState, realmLabel, formatNum, gainMult, effXiuwei,
       drainFactor, maxLifespan, maxHp, hpRegen, power, gate,
       beastPower, battle,
+      reincarnate, rollYizeChoices, applyYize, autoYize,
       CONFIG, REALMS, SUB_STAGES, GONGFA, FABAO, YIZE,
     };
     const root = typeof window !== 'undefined' ? window : globalThis;
