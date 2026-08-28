@@ -398,25 +398,34 @@
           '<span id="scenic-btn" title="观景模式 (Alt+W)">观</span>';
 
         var logBox = el('log');
-        var lastText = logBox.lastChild ? logBox.lastChild.textContent : '';
-        var newLogs = s.logs.slice(-50).filter(function (l) { return l.text !== lastText; });
+        // 只取 renderedCount 之后的新行（上限 50 保留）；连续重复合并以「渲染文本」为基准——
+        // 观景模式 lastChild 是装饰后文本，原实现用原始文本对比恒不相等 → 战斗行每 tick 重放 + 飘字每 tick 重复
+        var rawLogs = s.logs.slice(renderedCount).slice(-50);
+        var lastRendered = logBox.lastChild ? logBox.lastChild.textContent : '';
+        var newLogs = [];
+        for (var i = 0; i < rawLogs.length; i++) {
+          var txt = rawLogs[i].text;
+          if (scenic && window.Scenic) {
+            txt = window.Scenic.decorateLogLine(txt, s.realmIdx);
+          }
+          if (txt === lastRendered) continue; // 与上一条已渲染文本相同的行合并（装饰一次、显示复用，避免重复随机妖兽名）
+          newLogs.push({ raw: rawLogs[i].text, display: txt });
+          lastRendered = txt;
+        }
         if (newLogs.length) {
-          for (var i = 0; i < newLogs.length; i++) {
+          for (var j = 0; j < newLogs.length; j++) {
             var p = document.createElement('p');
-            var txt = newLogs[i].text;
-            if (scenic && window.Scenic) {
-              txt = window.Scenic.decorateLogLine(txt, s.realmIdx);
-            }
-            p.textContent = txt;
-            if (i === newLogs.length - 1) p.className = 'hot';
+            p.textContent = newLogs[j].display;
+            if (j === newLogs.length - 1) p.className = 'hot';
             logBox.appendChild(p);
           }
           if (scenic && window.Scenic && newLogs.length) {
-            window.Scenic.ingestLogs(newLogs.map(function (l) { return l.text; }), s.realmIdx);
+            window.Scenic.ingestLogs(newLogs.map(function (l) { return l.raw; }), s.realmIdx);
           }
           while (logBox.childNodes.length > 60) logBox.removeChild(logBox.firstChild);
           logBox.scrollTop = logBox.scrollHeight;
         }
+        renderedCount = s.logs.length;
 
         var pendB = s.pending.filter(function (p) { return p.type === 'breakthrough'; });
         var pendY = s.pending.filter(function (p) { return p.type === 'yize'; });
@@ -425,6 +434,7 @@
       }
       // ===== 观景模式切换 =====
       var scenic = false;
+      var renderedCount = 0; // 已渲染日志游标：render 只处理其后新增的行（修复：原 lastText 过滤在观景模式对不上装饰文本 → 每 tick 重放）
       function setScenic(on) {
         scenic = !!on;
         document.body.classList.toggle('scenic', scenic);
@@ -635,7 +645,8 @@
     }
     function ingestLogs(lines, realmIdx) {
       for (var i = 0; i < lines.length; i++) {
-        var m = /^(斩妖)，\+(\d+) 修为$/.exec(lines[i]);
+        // 胜利修为经 formatNum 可能为 1.2K/3.5M 形式（长尾高倍率+太虚镜），放宽数字匹配
+        var m = /^(斩妖)，\+([\d.]+[KMB]?|\d+) 修为$/.exec(lines[i]);
         if (m) { spawnFloat(true, m[2]); continue; }
         if (/^战败，气血受损$/.test(lines[i])) spawnFloat(false, 5);
       }

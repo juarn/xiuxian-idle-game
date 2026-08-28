@@ -778,6 +778,8 @@ function loadScenicUI() {
     setInterval: fn => { state.tickCb = fn; return 1; },
     clearInterval: () => {},
     requestAnimationFrame() {}, cancelAnimationFrame() {},
+    // Task 3 修复回归：spawnFloat 的 1400ms 自移除（浏览器行为），vm 沙箱无定时器 → noop 桩
+    setTimeout: () => {},
     console: { error: (...a) => state.errors.push(a), log: () => {}, warn: () => {} },
     Math: math,
   };
@@ -863,4 +865,46 @@ test('战斗飘字：斩妖/战败行触发飘字元素，其他不触发', () =
   const before = sandbox.__floats || 0;
   Scenic.ingestLogs(['修炼中'], 0);
   assert.equal(sandbox.__floats, before, '非战斗行不触发飘字');
+});
+
+// ===== 修复回归：观景模式战斗行/飘字不得每 tick 重复（renderedCount 防重放）=====
+// 审查发现（Important）：render() 原用 lastText = logBox.lastChild.textContent（观景下为装饰后文本）
+// 对比 s.logs 原始文本 → 恒不相等 → 最新战斗行每 tick 通过过滤重复追加、ingestLogs 每 tick 重复飘字；
+// 非观景模式同样每 tick 重放全部旧行（60 节点上限掩盖）。修复：renderedCount 游标只渲染新增行。
+// 本测试驱动真实 boot/tick/render（rng 固定 0.5 → T5 战斗必胜），统计 #log 子节点验证无重放。
+test('UI 回归：观景模式战斗行与飘字每 tick 不重复', () => {
+  const ui = loadScenicUI();
+  ui.boot();
+  ui.Game.__ui.setScenic(true); // 观景：装饰 + 飘字生效
+  const logBox = ui.elements.get('log');
+
+  const battleLines = () => logBox.childNodes.filter(c => c.textContent.includes('斩妖'));
+  const floats = () => logBox.childNodes.filter(c => typeof c.className === 'string' && c.className.indexOf('bfloat') === 0);
+
+  for (let t = 1; t <= 5; t++) { ui.setNow(t * 1000); ui.tick(); }
+  // T5 战斗胜利（rng=0.5 → 妖兽战力=玩家战力 → 胜）→ 斩妖 + 修为圆满两条新行
+  assert.equal(battleLines().length, 1, '战斗行应恰好渲染一次');
+  assert.match(battleLines()[0].textContent, /^斩妖·/); // 装饰已生效
+  assert.equal(floats().length, 1, '战斗飘字应恰好一个');
+  assert.equal(floats()[0].textContent, '+50 修为');     // 胜利飘字内容
+  assert.equal(logBox.childNodes.filter(c => c.textContent.includes('修为圆满')).length, 1, '非战斗行正常渲染');
+
+  // 再 tick 3 次：不得重复追加/重复飘字（修复前：每 tick +1 斩妖行 +1 飘字）
+  for (let t = 6; t <= 8; t++) { ui.setNow(t * 1000); ui.tick(); }
+  assert.equal(battleLines().length, 1, '再 tick 后战斗行不得重复');
+  assert.equal(floats().length, 1, '再 tick 后飘字不得重复');
+  assert.equal(logBox.childNodes.filter(c => c.textContent.includes('修为圆满')).length, 1);
+});
+
+test('UI 回归：非观景模式旧日志不逐 tick 重放（renderedCount 修复附带缺陷）', () => {
+  // 审查附带发现：原 lastText 过滤只排除「最后一行」，所有更旧行每 tick 重放（60 节点上限掩盖）；
+  // 修复后渲染游标只处理新增行，非观景模式同样生效。
+  const ui = loadUI();
+  ui.boot();
+  const logBox = ui.elements.get('log');
+  for (let t = 1; t <= 5; t++) { ui.setNow(t * 1000); ui.tick(); }
+  const battleLines = () => logBox.childNodes.filter(c => c.textContent.includes('斩妖'));
+  assert.equal(battleLines().length, 1, 'T5 战斗行应恰好渲染一次');
+  for (let t = 6; t <= 8; t++) { ui.setNow(t * 1000); ui.tick(); }
+  assert.equal(battleLines().length, 1, '再 tick 后不得重放旧行');
 });
