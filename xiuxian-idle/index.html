@@ -245,12 +245,36 @@
       if (s.lifespan <= 0) reincarnate(s, now, rng);
     }
 
+    // ===== 主循环 =====
+    function advance(s, now, rng) {
+      if (s.pending.some(p => p.type === 'breakthrough')) {
+        s.lastTick = now;
+        return { paused: true };
+      }
+      const dt = Math.max(0, now - s.lastTick);
+      if (dt > 60) {
+        offlineGain(s, now, rng);
+        return { offline: true };
+      }
+      s.lastTick = now;
+      s.xiuwei += effXiuwei(s) * dt;
+      s.lifespan -= dt * drainFactor(s);
+      s.hp = Math.min(maxHp(s), s.hp + hpRegen(s) * dt);
+      if (now - s.lastBattle >= CONFIG.battleEvery) battle(s, now, rng);
+      if (s.xiuwei >= gate(s)) {
+        s.pending.push({ type: 'breakthrough', options: rollBreakthroughChoices(s, rng) });
+        s.logs.push({ t: now, text: '修为圆满，突破在即（' + realmLabel(s.realmIdx) + '）' });
+      }
+      if (s.lifespan <= 0) reincarnate(s, now, rng);
+      return {};
+    }
+
     const Game = {
       newState, realmLabel, formatNum, gainMult, effXiuwei,
       drainFactor, maxLifespan, maxHp, hpRegen, power, gate,
       beastPower, battle,
       reincarnate, rollYizeChoices, applyYize, autoYize,
-      rollBreakthroughChoices, applyBreakthrough, offlineGain, formatDur,
+      rollBreakthroughChoices, applyBreakthrough, offlineGain, advance, formatDur,
       CONFIG, REALMS, SUB_STAGES, GONGFA, FABAO, YIZE,
     };
     const root = typeof window !== 'undefined' ? window : globalThis;

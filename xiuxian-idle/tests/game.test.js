@@ -274,3 +274,58 @@ test('离线时长格式化', () => {
   assert.equal(Game.formatDur(3720), '1小时2分');
   assert.equal(Game.formatDur(120), '2分钟');
 });
+
+// ===== 主循环 advance 测试 =====
+test('advance：1 秒修为与寿元推进', () => {
+  const Game = loadGame();
+  const s = S();
+  s.lastTick = 1000;
+  Game.advance(s, 1001, () => 0.2);
+  assert.equal(s.xiuwei, 10);
+  assert.equal(s.lifespan, 1799);
+});
+
+test('advance：达到门槛压入突破挂起并冻结（寿元不扣）', () => {
+  const Game = loadGame();
+  const s = S();
+  s.lastTick = 1000;
+  s.xiuwei = 49; s.lifespan = 1800;
+  Game.advance(s, 1001, () => 0.2); // +10 → 59 ≥ 50
+  const pend = s.pending.find(p => p.type === 'breakthrough');
+  assert.ok(pend);
+  assert.equal(pend.options.length, 3);
+  const before = s.lifespan;
+  Game.advance(s, 1002, () => 0.2); // 冻结
+  assert.equal(s.xiuwei, 59);
+  assert.equal(s.lifespan, before);
+});
+
+test('advance：寿元耗尽触发轮回', () => {
+  const Game = loadGame();
+  const s = S();
+  s.lastTick = 1000; s.realmIdx = 4; s.lifespan = 1;
+  Game.advance(s, 1002, () => 0.2);
+  assert.equal(s.world, 2);
+  assert.equal(s.dao, 40);
+});
+
+test('advance：超长 dt（>60s）走离线补偿', () => {
+  const Game = loadGame();
+  // 注：游戏时间单位统一为秒（见任务 6 报告），原计划书 `1000 + 3600 * 1000` 为毫秒写法；
+  // 且寿元须给足（200000s）以避免离线 1 小时扣减寿元触发坐化（reincarnate 会清零修为）干扰收益断言。
+  const s = { ...S(), lifespan: 200000 };
+  s.lastTick = 1000;
+  const r = Game.advance(s, 1000 + 3600, () => 0.2);
+  assert.equal(r.offline, true);
+  assert.equal(s.xiuwei, 28800);
+});
+
+test('advance：每 5 秒触发一次战斗', () => {
+  const Game = loadGame();
+  const s = S();
+  s.lastTick = 1000; s.lastBattle = 1000;
+  Game.advance(s, 1002, () => 0.2); // dt=2，未到 5s
+  assert.equal(s.xiuwei, 20);
+  Game.advance(s, 1006, () => 0.2); // now-lastBattle=6 ≥ 5 → 战斗
+  assert.equal(s.xiuwei, 20 + 40 + 50); // dt=4 修为 40 + 战斗胜利 50
+});
