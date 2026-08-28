@@ -509,14 +509,175 @@
   <script id="game-scenic">
   (function () {
     'use strict';
-    // —— 观景引擎：后续任务在此填充 ——
     var deps = null;
     var scenicOn = false;
+    var rafId = null;
+    var canvas = null;
+    var ctx = null;
+    var stars = [];
+    var hills = [];
+    var clouds = [];
+    var parts = [];
+
+    var THEME = [
+      { name: '炼气', c: '#7FB69A' }, { name: '筑基', c: '#6FA8DC' },
+      { name: '金丹', c: '#D9A441' }, { name: '元婴', c: '#9B7EDE' },
+      { name: '化神', c: '#C9D4E3' }, { name: '炼虚', c: '#B9C0CB' },
+      { name: '合体', c: '#D97A7A' }, { name: '大乘', c: '#E3B23C' },
+      { name: '渡劫', c: '#8F7FE8' },
+    ];
+    function themeFor(realmIdx) {
+      return THEME[Math.max(0, Math.min(8, Math.floor(realmIdx / 3)))].c;
+    }
+    function ensureCanvas() {
+      if (canvas) return;
+      canvas = document.createElement('canvas');
+      canvas.id = 'scenic-bg';
+      canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;';
+      canvas.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(canvas);
+      ctx = canvas.getContext('2d');
+      resize();
+      window.addEventListener('resize', resize);
+      initStars(); initHills(); initClouds(); initParts();
+    }
+    function resize() {
+      var dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    function initStars() {
+      stars = [];
+      var n = Math.min(120, Math.floor((window.innerWidth * window.innerHeight) / 12000));
+      for (var i = 0; i < n; i++) {
+        stars.push({
+          x: Math.random() * window.innerWidth,
+          y: Math.random() * window.innerHeight * 0.8,
+          r: 0.4 + Math.random() * 1.3,
+          ph: Math.random() * Math.PI * 2,
+          sp: 0.5 + Math.random() * 1.5,
+        });
+      }
+    }
+    function initHills() {
+      hills = [{ y: 0.62, amp: 60, seed: Math.random() * 1000, c: 'rgba(30,40,70,0.55)' },
+               { y: 0.78, amp: 90, seed: Math.random() * 1000, c: 'rgba(18,26,48,0.7)' }];
+    }
+    function initClouds() {
+      clouds = [];
+      for (var i = 0; i < 7; i++) {
+        clouds.push({ x: Math.random() * window.innerWidth, y: 40 + Math.random() * (window.innerHeight * 0.5), w: 90 + Math.random() * 160, v: 3 + Math.random() * 6, ph: Math.random() * Math.PI * 2 });
+      }
+    }
+    function initParts() {
+      parts = [];
+      for (var i = 0; i < 40; i++) {
+        parts.push({ x: Math.random() * window.innerWidth, y: window.innerHeight * (0.3 + Math.random() * 0.7), r: 1 + Math.random() * 2.2, vy: 0.15 + Math.random() * 0.5, vx: (Math.random() - 0.5) * 0.3, ph: Math.random() * Math.PI * 2 });
+      }
+    }
+    function frame(ts) {
+      if (!scenicOn) return;
+      try {
+        draw(ts || 0);
+        rafId = requestAnimationFrame(frame);
+      } catch (e) {
+        if (typeof console !== 'undefined' && console.error) console.error('[scenic]', e);
+        rafId = requestAnimationFrame(frame); // 单帧失败不崩循环
+      }
+    }
+    function draw(t) {
+      var W = window.innerWidth, H = window.innerHeight;
+      var th = themeFor(deps.getState().realmIdx || 0);
+      ctx.clearRect(0, 0, W, H);
+      var g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#0b1020');
+      g.addColorStop(0.6, '#151a33');
+      g.addColorStop(1, '#0d0f1c');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+      // 星
+      for (var i = 0; i < stars.length; i++) {
+        var st = stars[i];
+        var a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t / 1000 * st.sp + st.ph));
+        ctx.globalAlpha = a;
+        ctx.fillStyle = '#dbe6f7';
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      // 云霭
+      for (var j = 0; j < clouds.length; j++) {
+        var cl = clouds[j];
+        cl.x -= cl.v * 0.016;
+        if (cl.x < -cl.w) cl.x = W + cl.w;
+        var cg = ctx.createRadialGradient(cl.x, cl.y, 0, cl.x, cl.y, cl.w);
+        cg.addColorStop(0, 'rgba(120,140,190,0.10)');
+        cg.addColorStop(1, 'rgba(120,140,190,0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.arc(cl.x, cl.y, cl.w, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // 远山（双层视差）
+      for (var h = 0; h < hills.length; h++) {
+        var hl = hills[h];
+        ctx.fillStyle = hl.c;
+        ctx.beginPath();
+        ctx.moveTo(0, H);
+        for (var x = 0; x <= W; x += 24) {
+          var yy = H * hl.y - Math.sin(x / 140 + hl.seed + t / 60000 * (h + 1)) * hl.amp;
+          ctx.lineTo(x, yy);
+        }
+        ctx.lineTo(W, H);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // 灵气粒子
+      for (var p = 0; p < parts.length; p++) {
+        var pt = parts[p];
+        pt.y -= pt.vy * 0.016;
+        pt.x += pt.vx * 0.016;
+        if (pt.y < -10) { pt.y = H + 10; pt.x = Math.random() * W; }
+        if (pt.x < -10) pt.x = W + 10;
+        if (pt.x > W + 10) pt.x = -10;
+        var pa = 0.18 + 0.3 * (0.5 + 0.5 * Math.sin(t / 900 + pt.ph));
+        ctx.globalAlpha = pa;
+        ctx.fillStyle = th;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
     function attach(d) { deps = d; }
-    function setScenic(on) { scenicOn = !!on; }
+    function setScenic(on) {
+      scenicOn = !!on;
+      if (scenicOn) {
+        if (document.hidden) return;
+        ensureCanvas();
+        if (rafId == null) rafId = requestAnimationFrame(frame);
+      } else {
+        if (rafId != null) { cancelAnimationFrame(rafId); rafId = null; }
+      }
+    }
     function isScenic() { return scenicOn; }
+    document.addEventListener('visibilitychange', function () {
+      if (!scenicOn) return;
+      if (document.hidden) {
+        if (rafId != null) { cancelAnimationFrame(rafId); rafId = null; }
+      } else if (rafId == null) {
+        ensureCanvas();
+        rafId = requestAnimationFrame(frame);
+      }
+    });
     var root = typeof window !== 'undefined' ? window : globalThis;
-    root.Scenic = { attach: attach, setScenic: setScenic, isScenic: isScenic };
+    root.Scenic = {
+      attach: attach, setScenic: setScenic, isScenic: isScenic,
+      THEME: THEME, themeFor: themeFor,
+      debugFrame: function (t) { draw(t || 0); },
+    };
   })();
   </script>
 </body>

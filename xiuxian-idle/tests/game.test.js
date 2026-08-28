@@ -620,25 +620,42 @@ test('遗泽：衣钵相传在无前世功法时不崩溃、不改状态', () =>
 
 // ===== 观景模式测试 =====
 // 注：fs/vm/path 与 HTML_PATH 已在文件顶部定义，此处复用，不重复 require。
+// Task 2 引擎（ensureCanvas/draw）需要真实 2d 上下文与 canvas 元素的桩：
+// 沙箱若不提供 setTransform/setAttribute/getContext/body.appendChild 等，
+// setScenic(true) 会在 ensureCanvas 处抛错，故抽出共享桩（测试侧适配，生产代码不变）。
+function makeCtxStub() {
+  return {
+    clearRect() {}, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
+    arc() {}, fill() {}, stroke() {}, closePath() {}, quadraticCurveTo() {},
+    save() {}, restore() {}, setTransform() {},
+    createLinearGradient() { return { addColorStop() {} }; },
+    createRadialGradient() { return { addColorStop() {} }; },
+  };
+}
+function makeCanvasStub(ctxStub) {
+  return {
+    style: {}, classList: { add() {}, remove() {} },
+    appendChild() {}, addEventListener() {}, remove() {},
+    setAttribute() {}, getContext() { return ctxStub; },
+  };
+}
+
 function loadScenic(extra = {}) {
   const html = fs.readFileSync(HTML_PATH, 'utf8');
   const m = html.match(/<script id="game-scenic">([\s\S]*?)<\/script>/);
   if (!m) throw new Error('game-scenic script block not found');
-  const ctxStub = {
-    clearRect() {}, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
-    arc() {}, fill() {}, stroke() {}, closePath() {}, quadraticCurveTo() {},
-    save() {}, restore() {},
-    createLinearGradient() { return { addColorStop() {} }; },
-    createRadialGradient() { return { addColorStop() {} }; },
-  };
+  const ctxStub = makeCtxStub();
   const raf = { cb: null, id: 0, cancelled: [] };
   const sandbox = {
-    window: Object.assign({}, extra.window || {}),
+    window: Object.assign({
+      innerWidth: 800, innerHeight: 600, devicePixelRatio: 1,
+      addEventListener() {},
+    }, extra.window || {}),
     document: Object.assign({
       hidden: false,
       addEventListener() {}, removeEventListener() {},
-      body: { classList: { toggle() {}, add() {}, remove() {} } },
-      createElement() { return { style: {}, classList: { add() {}, remove() {} }, appendChild() {}, addEventListener() {}, remove() {} }; },
+      body: { classList: { toggle() {}, add() {}, remove() {} }, appendChild() {} },
+      createElement() { return makeCanvasStub(ctxStub); },
     }, extra.document || {}),
     requestAnimationFrame(fn) { raf.cb = fn; return ++raf.id; },
     cancelAnimationFrame(id) { raf.cancelled.push(id); },
@@ -661,6 +678,36 @@ test('观景骨架：attach/setScenic/isScenic 存在且可切换', () => {
   assert.equal(Scenic.isScenic(), true);
   Scenic.setScenic(false);
   assert.equal(Scenic.isScenic(), false);
+});
+
+test('观景背景：setScenic(true) 调度 rAF，false 取消', () => {
+  const { Scenic, raf } = loadScenic();
+  Scenic.attach({ getState: () => ({ realmIdx: 3 }), body: {}, logWrap: {} });
+  Scenic.setScenic(true);
+  assert.equal(typeof raf.cb, 'function', '进入观景应调度 rAF');
+  const first = raf.cb;
+  raf.cb(null); // 模拟一帧
+  assert.ok(raf.id >= 2, '帧回调应继续调度');
+  Scenic.setScenic(false);
+  assert.ok(raf.cancelled.length >= 1, '退出观景应取消 rAF');
+});
+
+test('观景主题色：9 境界各一，随境界索引变化', () => {
+  const { Scenic } = loadScenic();
+  assert.equal(Scenic.THEME.length, 9);
+  assert.equal(Scenic.THEME[0].c.length, 7);
+  assert.notEqual(Scenic.THEME[3].c, Scenic.THEME[4].c);
+  const s = Scenic.themeFor(7);
+  assert.equal(s, Scenic.THEME[2].c); // realmIdx 7 → 金丹(6~8)
+});
+
+test('观景背景：绘制不抛错（ctx stub）', () => {
+  const { Scenic } = loadScenic();
+  Scenic.attach({ getState: () => ({ realmIdx: 0 }), body: {}, logWrap: {} });
+  Scenic.setScenic(true);
+  // 直接调帧绘制函数，不得抛错
+  assert.doesNotThrow(() => Scenic.debugFrame(null));
+  Scenic.setScenic(false);
 });
 
 // ===== 观景 UI 接线回归（「观」按钮委托点击修复）=====
@@ -710,21 +757,24 @@ function loadScenicUI() {
   const math = Object.create(Math);
   math.random = () => 0.5;
 
+  const scenicCtxStub = makeCtxStub();
   const sandbox = {
     window: {
       addEventListener: (ev, cb) => { if (ev === 'pagehide') state.pagehide = cb; if (ev === 'keydown') state.keydown = cb; },
+      innerWidth: 800, innerHeight: 600, devicePixelRatio: 1,
     },
     Date: { now: () => state.fakeNow },
     document: {
       getElementById: getEl,
-      createElement: () => makeElStub(),
+      createElement: () => { const el = makeElStub(); el.setAttribute = () => {}; el.getContext = () => scenicCtxStub; return el; },
       createTextNode: t => ({ nodeType: 3, textContent: String(t) }),
       addEventListener: (ev, cb) => { if (ev === 'DOMContentLoaded') state.domReady = cb; },
-      body: { classList: bodyClassList },
+      body: { classList: bodyClassList, appendChild() {} },
     },
     localStorage: storage,
     setInterval: fn => { state.tickCb = fn; return 1; },
     clearInterval: () => {},
+    requestAnimationFrame() {}, cancelAnimationFrame() {},
     console: { error: (...a) => state.errors.push(a), log: () => {}, warn: () => {} },
     Math: math,
   };
