@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>灵气观测台 v0.1</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171b22; --line:#262c36; --txt:#c8d0da; --dim:#5b6572; --acc:#7fb069; --warn:#e0a458; --bad:#d1685c; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--txt); font:13px/1.6 "Cascadia Mono", Consolas, "Microsoft YaHei", monospace; height:100vh; display:flex; flex-direction:column; }
+  #status { display:flex; gap:24px; padding:10px 16px; border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap; }
+  #status b { color:var(--acc); font-weight:normal; }
+  .bar { width:120px; height:6px; background:var(--line); border-radius:3px; display:inline-block; vertical-align:middle; margin-left:6px; }
+  .bar i { display:block; height:100%; background:var(--acc); border-radius:3px; transition:width .5s; }
+  #log { flex:1; overflow-y:auto; padding:10px 16px; }
+  #log p { margin:0 0 2px; color:var(--dim); }
+  #log p.hot { color:var(--txt); }
+  #choices { display:none; position:fixed; inset:0; background:rgba(8,10,14,.82); align-items:center; justify-content:center; gap:16px; z-index:10; }
+  #choices.show { display:flex; }
+  .card { width:220px; padding:16px; background:var(--panel); border:1px solid var(--line); border-radius:8px; cursor:pointer; }
+  .card:hover { border-color:var(--acc); }
+  .card .ico { font-size:26px; }
+  .card .tag { color:var(--warn); font-size:11px; }
+  .card .desc { color:var(--dim); font-size:12px; margin-top:6px; }
+  #yize { display:none; position:fixed; bottom:0; left:0; right:0; background:var(--panel); border-top:1px solid var(--line); padding:10px 16px; gap:12px; align-items:center; z-index:9; }
+  #yize.show { display:flex; }
+  #yize .mini { cursor:pointer; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12px; }
+  #yize .mini:hover { border-color:var(--acc); }
+  #foot { padding:4px 16px; border-top:1px solid var(--line); color:var(--dim); font-size:11px; display:flex; justify-content:space-between; }
+  #debug { display:none; color:var(--dim); }
+  #debug.show { display:inline; }
+</style>
+</head>
+<body>
+  <div id="status"></div>
+  <div id="log"></div>
+  <div id="choices"></div>
+  <div id="yize"></div>
+  <div id="foot"><span id="ver">灵气观测台 v0.1</span><span id="debug">debug: give() breakthrough() die() speed(n) state()</span></div>
+  <script id="game-logic">
+  (function () {
+    'use strict';
+    // —— 后续任务在此填充逻辑层 ——
+    const Game = {};
+    const root = typeof window !== 'undefined' ? window : globalThis;
+    root.Game = Game;
+  })();
+  </script>
+  <script id="game-ui">
+  (function () {
+    'use strict';
+    document.addEventListener('DOMContentLoaded', function () {
+      if (window.Game && typeof window.Game.boot === 'function') window.Game.boot();
+    });
+  })();
+  </script>
+</body>
+</html>
