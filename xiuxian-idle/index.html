@@ -31,6 +31,16 @@
   #scenic-btn { cursor: pointer; color: var(--dim); border: 1px solid var(--line); border-radius: 3px; padding: 1px 8px; font-size: 11px; user-select: none; }
   #scenic-btn:hover { color: var(--acc); border-color: var(--acc); }
   body.scenic { background: #0b1020; }
+  body.scenic #log { position: relative; }
+  .bfloat {
+    position: absolute; pointer-events: none; font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 14px; font-weight: 600; animation: bfloat-rise 1.2s ease-out forwards; z-index: 5;
+  }
+  .bfloat-win { color: #E3B23C; }
+  .bfloat-lose { color: #D97A7A; }
+  @keyframes bfloat-rise { 0% { opacity: 0; transform: translateY(6px); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-34px); } }
+  body.scenic #hp-bar, body.scenic .bar i { transition: width .5s ease; }
+  body.scenic #hp-bar.damaged { background: rgba(217, 122, 122, 0.5); }
 </style>
 </head>
 <body>
@@ -393,9 +403,16 @@
         if (newLogs.length) {
           for (var i = 0; i < newLogs.length; i++) {
             var p = document.createElement('p');
-            p.textContent = newLogs[i].text;
+            var txt = newLogs[i].text;
+            if (scenic && window.Scenic) {
+              txt = window.Scenic.decorateLogLine(txt, s.realmIdx);
+            }
+            p.textContent = txt;
             if (i === newLogs.length - 1) p.className = 'hot';
             logBox.appendChild(p);
+          }
+          if (scenic && window.Scenic && newLogs.length) {
+            window.Scenic.ingestLogs(newLogs.map(function (l) { return l.text; }), s.realmIdx);
           }
           while (logBox.childNodes.length > 60) logBox.removeChild(logBox.firstChild);
           logBox.scrollTop = logBox.scrollHeight;
@@ -576,6 +593,54 @@
         parts.push({ x: Math.random() * window.innerWidth, y: window.innerHeight * (0.3 + Math.random() * 0.7), r: 1 + Math.random() * 2.2, vy: 0.15 + Math.random() * 0.5, vx: (Math.random() - 0.5) * 0.3, ph: Math.random() * Math.PI * 2 });
       }
     }
+    // ===== 战斗可视化 =====
+    var BEASTS = [
+      ['黑风狼', '🐺'], ['铁牙猪', '🐗'], ['赤尾狐', '🦊'],
+      ['铁背犀', '🦏'], ['幽冥蛛', '🕷️'], ['碧眼妖猴', '🐒'],
+      ['雷纹豹', '🐆'], ['玄冰蟒', '🐍'], ['赤焰妖牛', '🐂'],
+      ['三目妖熊', '🐻'], ['金翅雕', '🦅'], ['裂地鳄', '🐊'],
+      ['玄冥虎', '🐯'], ['炎鳞蜥', '🦎'], ['青鸾雀', '🐦'],
+      ['血牙蛟', '🐲'], ['幽影傀儡', '🗿'], ['千手魔藤', '🌿'],
+      ['吞天蟒', '🐍'], ['镇岳玄龟', '🐢'], ['赤炼魔', '🧌'],
+      ['九尾天狐', '🦊'], ['星陨妖', '🪐'], ['玄天古兽', '🦣'],
+      ['雷劫兽', '⚡'], ['心魔', '👹'], ['真龙', '🐉'],
+    ];
+    function pickBeast(realmIdx) {
+      var tier = Math.max(0, Math.min(8, Math.floor((realmIdx || 0) / 3)));
+      var pool = BEASTS.slice(tier * 3, tier * 3 + 3);
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+    function decorateLogLine(text, realmIdx) {
+      if (text.indexOf('斩妖') === 0) {
+        var b = pickBeast(realmIdx);
+        return '斩妖·' + b[0] + ' ' + b[1] + text.slice(2);
+      }
+      if (text.indexOf('战败') === 0) {
+        var b2 = pickBeast(realmIdx);
+        return '战败·' + b2[0] + ' ' + b2[1] + text.slice(2);
+      }
+      return text;
+    }
+    function spawnFloat(win, amount) {
+      if (!deps || !deps.logWrap) return;
+      var f = document.createElement('div');
+      f.className = 'bfloat ' + (win ? 'bfloat-win' : 'bfloat-lose');
+      f.textContent = win ? ('+' + amount + ' 修为') : ('-' + amount + ' 气血');
+      deps.logWrap.appendChild(f);
+      // 测试钩子：globalThis 在 vm 沙箱即 sandbox 本体（window 是独立嵌套对象），
+      // 浏览器中 globalThis === window；沙箱测试断言 sandbox.__floats 递增。
+      if (typeof globalThis !== 'undefined') globalThis.__floats = (globalThis.__floats || 0) + 1;
+      var self = f;
+      setTimeout(function () { if (self.parentNode) self.parentNode.removeChild(self); }, 1400);
+    }
+    function ingestLogs(lines, realmIdx) {
+      for (var i = 0; i < lines.length; i++) {
+        var m = /^(斩妖)，\+(\d+) 修为$/.exec(lines[i]);
+        if (m) { spawnFloat(true, m[2]); continue; }
+        if (/^战败，气血受损$/.test(lines[i])) spawnFloat(false, 5);
+      }
+    }
+    function getBeastCount() { return BEASTS.length; }
     function frame(ts) {
       if (!scenicOn) return;
       try {
@@ -677,6 +742,8 @@
       attach: attach, setScenic: setScenic, isScenic: isScenic,
       THEME: THEME, themeFor: themeFor,
       debugFrame: function (t) { draw(t || 0); },
+      BEASTS: BEASTS, pickBeast: pickBeast, decorateLogLine: decorateLogLine,
+      ingestLogs: ingestLogs, getBeastCount: getBeastCount,
     };
   })();
   </script>

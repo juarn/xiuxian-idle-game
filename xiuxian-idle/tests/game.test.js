@@ -659,6 +659,9 @@ function loadScenic(extra = {}) {
     }, extra.document || {}),
     requestAnimationFrame(fn) { raf.cb = fn; return ++raf.id; },
     cancelAnimationFrame(id) { raf.cancelled.push(id); },
+    // Task 3：spawnFloat 用 setTimeout 做 1400ms 自移除（浏览器行为），vm 沙箱默认无定时器；
+    // 桩为 noop（飘字测试只断言创建计数，不驱动动画移除）。
+    setTimeout: () => {},
     Math, Date, JSON, console,
   };
   sandbox.window.document = sandbox.document;
@@ -821,4 +824,43 @@ test('UI 接线：观景按钮委托点击 + tick 重建后仍可切换', () => 
   // 4) Alt+W 快捷键同样可翻转
   ui.state.keydown({ altKey: true, key: 'W', preventDefault() {} });
   assert.equal(ui.Game.__ui.isScenic(), false);
+});
+
+// ===== 战斗可视化测试（Task 3）=====
+// 注：与 brief 的两处测试侧差异（见 task-3-report.md）：
+// 1) 装饰行正则 \S+ → [^，]+：实现按 brief 逐字输出「斩妖·名字 🐺，+50 修为」（名与表情间有空格），
+//    \S+ 无法跨空格匹配，[^，]+ 才是「妖兽名+表情」的正确描述；
+// 2) 飘字测试依赖 loadScenic() 沙箱补充 setTimeout（vm 沙箱默认无定时器），spawnFloat 的 1400ms 自移除是浏览器行为。
+test('妖兽池：9 段 × 3 只，pickBeast 返回本段成员', () => {
+  const { Scenic } = loadScenic();
+  assert.equal(Scenic.BEASTS.length, 27);
+  for (let tier = 0; tier < 9; tier++) {
+    for (let i = 0; i < 20; i++) {
+      const b = Scenic.pickBeast(tier * 3 + 1);
+      const pool = Scenic.BEASTS.slice(tier * 3, tier * 3 + 3);
+      assert.ok(pool.some(p => p[0] === b[0] && p[1] === b[1]), '妖兽应属于本段池');
+    }
+  }
+});
+
+test('日志装饰：斩妖/战败行加妖兽名，其他行不动', () => {
+  const { Scenic } = loadScenic();
+  const win = Scenic.decorateLogLine('斩妖，+50 修为', 0);
+  assert.match(win, /^斩妖·[^，]+，\+50 修为$/);
+  const lose = Scenic.decorateLogLine('战败，气血受损', 0);
+  assert.match(lose, /^战败·[^，]+，气血受损$/);
+  assert.equal(Scenic.decorateLogLine('修为圆满，突破在即（炼气·前期）', 0), '修为圆满，突破在即（炼气·前期）');
+});
+
+test('战斗飘字：斩妖/战败行触发飘字元素，其他不触发', () => {
+  const { Scenic, sandbox } = loadScenic();
+  const logWrap = {
+    appendChild() {}, removeChild() {}, lastChild: null, childNodes: [], scrollTop: 0, scrollHeight: 0,
+  };
+  Scenic.attach({ getState: () => ({ realmIdx: 0 }), body: {}, logWrap: logWrap });
+  Scenic.ingestLogs(['斩妖，+50 修为'], 0);
+  assert.ok(sandbox.__floats >= 1, '应创建飘字');
+  const before = sandbox.__floats || 0;
+  Scenic.ingestLogs(['修炼中'], 0);
+  assert.equal(sandbox.__floats, before, '非战斗行不触发飘字');
 });
