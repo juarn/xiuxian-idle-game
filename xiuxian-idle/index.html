@@ -317,7 +317,128 @@
   <script id="game-ui">
   (function () {
     'use strict';
+    function boot() {
+      var storage = Game.storage = (typeof localStorage !== 'undefined' && localStorage)
+        ? localStorage : Game.memoryStorage();
+      var s = Game.load(storage, Date.now()) || Game.newState(Date.now());
+      Game.offlineGain(s, Date.now(), Math.random);
+
+      var speed = 1;
+      var intervalId = null;
+      var lastSave = Date.now();
+      var clickCount = 0;
+
+      function tick() {
+        var now = Date.now();
+        Game.advance(s, now, Math.random);
+        if (now - lastSave >= Game.CONFIG.saveEvery * 1000) {
+          Game.save(s, storage);
+          lastSave = now;
+        }
+        render();
+      }
+      function startInterval() {
+        if (intervalId) clearInterval(intervalId);
+        intervalId = setInterval(tick, Math.max(50, 1000 / speed));
+      }
+      function render() {
+        var el = function (id) { return document.getElementById(id); };
+        var status = el('status');
+        status.innerHTML =
+          '<span>第 <b>' + s.world + '</b> 世</span>' +
+          '<span>境界 <b>' + Game.realmLabel(s.realmIdx) + '</b></span>' +
+          '<span>寿元 <b>' + Math.ceil(s.lifespan) + 's</b>' +
+            '<span class="bar"><i style="width:' + Math.max(0, Math.min(100, s.lifespan / Game.maxLifespan(s) * 100)) + '%"></i></span></span>' +
+          '<span>修为 <b>' + Game.formatNum(s.xiuwei) + '</b> / ' + Game.formatNum(Game.gate(s)) + '</span>' +
+          '<span>战力 <b>' + Game.formatNum(Game.power(s)) + '</b></span>' +
+          '<span>道行 <b>' + Game.formatNum(s.dao) + '</b></span>';
+
+        var logBox = el('log');
+        var lastText = logBox.lastChild ? logBox.lastChild.textContent : '';
+        var newLogs = s.logs.slice(-50).filter(function (l) { return l.text !== lastText; });
+        if (newLogs.length) {
+          for (var i = 0; i < newLogs.length; i++) {
+            var p = document.createElement('p');
+            p.textContent = newLogs[i].text;
+            if (i === newLogs.length - 1) p.className = 'hot';
+            logBox.appendChild(p);
+          }
+          while (logBox.childNodes.length > 60) logBox.removeChild(logBox.firstChild);
+          logBox.scrollTop = logBox.scrollHeight;
+        }
+
+        var pendB = s.pending.filter(function (p) { return p.type === 'breakthrough'; });
+        var pendY = s.pending.filter(function (p) { return p.type === 'yize'; });
+        renderChoices(el('choices'), pendB.length ? pendB[0] : null);
+        renderYize(el('yize'), pendY.length ? pendY[0] : null);
+      }
+      function renderChoices(host, pend) {
+        host.innerHTML = '';
+        if (!pend) { host.className = ''; return; }
+        host.className = 'show';
+        for (var i = 0; i < pend.options.length; i++) {
+          var o = pend.options[i];
+          var card = document.createElement('div');
+          card.className = 'card';
+          card.innerHTML =
+            '<div class="ico">' + o.icon + '</div>' +
+            '<div class="name">' + o.name + '</div>' +
+            '<div class="tag">' + o.tag + (o.note ? ' · ' + o.note : '') + '</div>' +
+            '<div class="desc">' + o.desc + '</div>';
+          card.onclick = function (opt) { return function () {
+            Game.applyBreakthrough(s, opt, Math.random, Date.now());
+            Game.save(s, storage);
+            render();
+          }; }(o);
+          host.appendChild(card);
+        }
+      }
+      function renderYize(host, pend) {
+        host.innerHTML = '';
+        if (!pend) { host.className = ''; return; }
+        host.className = 'show';
+        host.appendChild(document.createTextNode('遗泽未决：'));
+        for (var i = 0; i < pend.options.length; i++) {
+          (function (o) {
+            var span = document.createElement('span');
+            span.className = 'mini';
+            span.textContent = o.icon + ' ' + o.name;
+            span.onclick = function () {
+              Game.applyYize(s, o, Math.random, Date.now());
+              Game.save(s, storage);
+              render();
+            };
+            host.appendChild(span);
+          })(pend.options[i]);
+        }
+      }
+
+      document.getElementById('ver').onclick = function () {
+        clickCount++;
+        if (clickCount >= 5) {
+          clickCount = 0;
+          document.getElementById('debug').className = 'show';
+        }
+      };
+      startInterval();
+      window.addEventListener('pagehide', function () { Game.save(s, storage); });
+      render();
+
+      window.Game.debug = {
+        give: function (n) { s.xiuwei += n; render(); },
+        breakthrough: function () {
+          if (!s.pending.some(function (p) { return p.type === 'breakthrough'; })) {
+            s.pending.push({ type: 'breakthrough', options: Game.rollBreakthroughChoices(s, Math.random) });
+          }
+          render();
+        },
+        die: function () { s.lifespan = 0; Game.advance(s, Date.now(), Math.random); render(); },
+        speed: function (n) { speed = Math.max(1, n || 1); startInterval(); },
+        state: function () { return s; },
+      };
+    }
     document.addEventListener('DOMContentLoaded', function () {
+      if (window.Game) Game.boot = boot;
       if (window.Game && typeof window.Game.boot === 'function') window.Game.boot();
     });
   })();
