@@ -269,12 +269,45 @@
       return {};
     }
 
+    // ===== 存档 =====
+    const SAVE_KEY = 'xiuxian-save';
+    function save(s, storage) {
+      const rest = {};
+      for (const k of Object.keys(s)) if (k !== 'logs') rest[k] = s[k];
+      storage.setItem(SAVE_KEY, JSON.stringify(rest));
+    }
+    function load(storage, now) {
+      try {
+        const raw = storage.getItem(SAVE_KEY);
+        if (!raw) return null;
+        const d = JSON.parse(raw);
+        if (typeof d !== 'object' || d === null) return null;
+        if (typeof d.world !== 'number' || typeof d.realmIdx !== 'number') return null;
+        const s = newState(now);
+        Object.assign(s, d);
+        s.lastTick = now;
+        s.logs = [];
+        return s;
+      } catch (e) {
+        return null;
+      }
+    }
+    function memoryStorage() {
+      const m = {};
+      return {
+        getItem: k => (k in m ? m[k] : null),
+        setItem: (k, v) => { m[k] = String(v); },
+        removeItem: k => { delete m[k]; },
+      };
+    }
+
     const Game = {
       newState, realmLabel, formatNum, gainMult, effXiuwei,
       drainFactor, maxLifespan, maxHp, hpRegen, power, gate,
       beastPower, battle,
       reincarnate, rollYizeChoices, applyYize, autoYize,
       rollBreakthroughChoices, applyBreakthrough, offlineGain, advance, formatDur,
+      save, load, memoryStorage, SAVE_KEY,
       CONFIG, REALMS, SUB_STAGES, GONGFA, FABAO, YIZE,
     };
     const root = typeof window !== 'undefined' ? window : globalThis;

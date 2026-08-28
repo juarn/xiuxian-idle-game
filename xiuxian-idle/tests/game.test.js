@@ -329,3 +329,49 @@ test('advance：每 5 秒触发一次战斗', () => {
   Game.advance(s, 1006, () => 0.2); // now-lastBattle=6 ≥ 5 → 战斗
   assert.equal(s.xiuwei, 20 + 40 + 50); // dt=4 修为 40 + 战斗胜利 50
 });
+
+// ===== 存档系统测试 =====
+const fakeStorage = () => { const m = {}; return {
+  getItem: k => (k in m ? m[k] : null),
+  setItem: (k, v) => { m[k] = String(v); },
+  removeItem: k => { delete m[k]; },
+}; };
+
+test('存档读档往返：保留字段、剥离日志', () => {
+  const Game = loadGame();
+  const st = fakeStorage();
+  const s = { ...S(), realmIdx: 7, dao: 123, logs: [{ t: 1, text: 'x' }] };
+  Game.save(s, st);
+  assert.equal(st.getItem(Game.SAVE_KEY).includes('"logs"'), false);
+  const loaded = Game.load(st, 5000);
+  assert.equal(loaded.realmIdx, 7);
+  assert.equal(loaded.dao, 123);
+  // 注：loaded 由 vm 沙箱内的 load() 创建，其 [] 属沙箱 realm；
+  // deepStrictEqual 会比对原型，与测试 realm 的 [] 不引用相等，
+  // 故用 Array.from 转入测试 realm 后再比对（生产行为符合契约：logs 已清空）。
+  assert.deepEqual(Array.from(loaded.logs), []);
+  assert.equal(loaded.lastTick, 5000);
+});
+
+test('读档：无存档返回 null', () => {
+  const Game = loadGame();
+  assert.equal(Game.load(fakeStorage(), 1000), null);
+});
+
+test('读档：损坏 JSON / 非法形状降级为 null', () => {
+  const Game = loadGame();
+  const st = fakeStorage();
+  st.setItem(Game.SAVE_KEY, '{oops');
+  assert.equal(Game.load(st, 1000), null);
+  st.setItem(Game.SAVE_KEY, JSON.stringify({ foo: 'bar' }));
+  assert.equal(Game.load(st, 1000), null);
+});
+
+test('内存存储降级实现', () => {
+  const Game = loadGame();
+  const st = Game.memoryStorage();
+  st.setItem('a', 1);
+  assert.equal(st.getItem('a'), '1');
+  st.removeItem('a');
+  assert.equal(st.getItem('a'), null);
+});
