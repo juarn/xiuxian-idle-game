@@ -223,12 +223,34 @@
       s.logs.push({ t: now, text: '突破 ' + from + ' → ' + realmLabel(s.realmIdx) + '（' + opt.name + '）' });
     }
 
+    // ===== 离线补偿 =====
+    function formatDur(sec) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      if (h > 0) return h + '小时' + m + '分';
+      return m + '分钟';
+    }
+    function offlineGain(s, now, rng) {
+      const elapsed = Math.max(0, now - s.lastTick);
+      if (elapsed < 1) return;
+      let cap = CONFIG.offlineCap;
+      if (s.fabao.includes('linglong')) cap *= 2;
+      const gain = Math.floor(Math.min(elapsed, cap) * CONFIG.baseXiuwei
+        * gainMult(s) * CONFIG.offlineRate);
+      s.xiuwei += gain;
+      s.lifespan -= elapsed;
+      s.lastTick = now;
+      s.lastBattle = now;
+      s.logs.push({ t: now, text: '闭关归来 +' + formatNum(gain) + ' 修为（离线 ' + formatDur(elapsed) + '）' });
+      if (s.lifespan <= 0) reincarnate(s, now, rng);
+    }
+
     const Game = {
       newState, realmLabel, formatNum, gainMult, effXiuwei,
       drainFactor, maxLifespan, maxHp, hpRegen, power, gate,
       beastPower, battle,
       reincarnate, rollYizeChoices, applyYize, autoYize,
-      rollBreakthroughChoices, applyBreakthrough,
+      rollBreakthroughChoices, applyBreakthrough, offlineGain, formatDur,
       CONFIG, REALMS, SUB_STAGES, GONGFA, FABAO, YIZE,
     };
     const root = typeof window !== 'undefined' ? window : globalThis;

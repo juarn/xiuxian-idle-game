@@ -234,3 +234,43 @@ test('突破时自动兜底未决遗泽', () => {
   assert.equal(s.linggen, 1);
   assert.ok(!s.pending.some(p => p.type === 'yize'));
 });
+
+// ===== 离线补偿测试 =====
+// 注：游戏时间单位统一为秒（CONFIG.offlineCap = 8*3600），
+// 与原计划书 `1000 + 3600 * 1000` 的毫秒写法不同，见任务报告说明。
+test('离线补偿：0.8 倍率、8 小时上限', () => {
+  const Game = loadGame();
+  // 寿元给足（200000s）以避免离线坐化重置修为干扰收益断言；坐化路径由下面第 3 条测试覆盖。
+  const s = { ...S(), lastTick: 1000, lifespan: 200000 }; // baseXiuwei 10, gainMult 1
+  Game.offlineGain(s, 1000 + 3600, () => 0); // 离线 1 小时
+  assert.equal(s.xiuwei, 3600 * 10 * 0.8); // 28800
+  const s2 = { ...S(), lastTick: 1000, lifespan: 200000 };
+  Game.offlineGain(s2, 1000 + 100000, () => 0); // 远超 8h
+  assert.equal(s2.xiuwei, 8 * 3600 * 10 * 0.8); // 230400
+});
+
+test('离线补偿：玲珑塔上限翻倍', () => {
+  const Game = loadGame();
+  const s = { ...S(), fabao: ['linglong'], lastTick: 1000, lifespan: 200000 };
+  Game.offlineGain(s, 1000 + 100000, () => 0);
+  assert.equal(s.xiuwei, 16 * 3600 * 10 * 0.8);
+});
+
+test('离线补偿：寿元照常扣减，耗尽则自动转世', () => {
+  const Game = loadGame();
+  const s = { ...S(), realmIdx: 3, lastTick: 1000 };
+  Game.offlineGain(s, 1000 + 2000, () => 0.5);
+  // 注：reincarnate（任务4，未改动）会重置寿元为 CONFIG.lifespan0（1800），
+  // 计划书原断言 -200 是「扣减后、转世前」的值，与既有 reincarnate 行为冲突；
+  // 寿元耗尽由 reincarnate 被触发证明（world=2 / dao=30 / pending 遗泽）。
+  assert.equal(s.lifespan, 1800);
+  assert.equal(s.world, 2);
+  assert.equal(s.dao, 30);
+  assert.ok(s.pending.some(p => p.type === 'yize'));
+});
+
+test('离线时长格式化', () => {
+  const Game = loadGame();
+  assert.equal(Game.formatDur(3720), '1小时2分');
+  assert.equal(Game.formatDur(120), '2分钟');
+});
