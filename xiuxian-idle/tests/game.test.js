@@ -384,3 +384,236 @@ test('节奏目标：前 5 次突破合计 ≤ 3 分钟（效率 10/s 基准）'
   const sum = [0, 1, 2, 3, 4].map(t).reduce((a, b) => a + b, 0);
   assert.ok(sum <= 180, '前5次突破合计秒数超限: ' + sum);
 });
+
+// ===== UI 集成回归（秒制时钟 / 离线补偿 / 形状校验 / tick 容错）=====
+// 这些测试把 game-ui 块放进与 game-logic 相同的 vm 沙箱，用桩驱动真实 boot/tick/render 路径。
+// 此前 UI 秒/毫秒时钟 bug 只能靠真机 interval 循环暴露（Task 9 冒烟测试从未跑过循环），
+// 这里用可控 Date.now() + setInterval 捕获让回归可复现。
+const SAVE_KEY_UI = 'xiuxian-save'; // Game.SAVE_KEY（定义在逻辑层沙箱内）
+
+function makeElStub() {
+  const el = {
+    id: '', textContent: '', className: '', style: {}, onclick: null,
+    childNodes: [], firstChild: null, lastChild: null,
+    scrollTop: 0, scrollHeight: 0, _innerHTML: '',
+    get innerHTML() { return this._innerHTML; },
+    set innerHTML(v) { this._innerHTML = String(v); this.childNodes = []; this.firstChild = null; this.lastChild = null; },
+    appendChild(c) { this.childNodes.push(c); this.firstChild = this.childNodes[0] || null; this.lastChild = c; return c; },
+    removeChild(c) {
+      const i = this.childNodes.indexOf(c);
+      if (i >= 0) this.childNodes.splice(i, 1);
+      this.firstChild = this.childNodes[0] || null;
+      this.lastChild = this.childNodes[this.childNodes.length - 1] || null;
+      return c;
+    },
+  };
+  return el;
+}
+
+// 提取 game-logic + game-ui 两个块到同一沙箱；boot() 在调用捕获的 DOMContentLoaded 回调时执行
+function loadUI(opts = {}) {
+  const html = fs.readFileSync(HTML_PATH, 'utf8');
+  const logicM = html.match(/<script id="game-logic">([\s\S]*?)<\/script>/);
+  const uiM = html.match(/<script id="game-ui">([\s\S]*?)<\/script>/);
+  if (!logicM || !uiM) throw new Error('game-logic/game-ui script block not found');
+
+  const state = { fakeNow: opts.now || 0, tickCb: null, domReady: null, pagehide: null, errors: [] };
+  const elements = new Map();
+  const getEl = id => {
+    if (!elements.has(id)) elements.set(id, makeElStub());
+    return elements.get(id);
+  };
+
+  const storage = (() => {
+    const m = new Map(Object.entries(opts.preload || {}));
+    return {
+      getItem: k => (m.has(k) ? m.get(k) : null),
+      setItem: (k, v) => { m.set(k, String(v)); },
+      removeItem: k => { m.delete(k); },
+    };
+  })();
+
+  // Math 的方法是非枚举属性，不能 {...Math} 展开复制；用原型链委托保留全部方法，
+  // 只覆盖 random 以便确定性回放
+  const math = Object.create(Math);
+  math.random = () => (opts.rng ? opts.rng() : 0.5);
+
+  const sandbox = {
+    window: { addEventListener: (ev, cb) => { if (ev === 'pagehide') state.pagehide = cb; } },
+    Date: { now: () => state.fakeNow },
+    document: {
+      getElementById: getEl,
+      createElement: () => makeElStub(),
+      createTextNode: t => ({ nodeType: 3, textContent: String(t) }),
+      addEventListener: (ev, cb) => { if (ev === 'DOMContentLoaded') state.domReady = cb; },
+    },
+    localStorage: storage,
+    setInterval: fn => { state.tickCb = fn; return 1; },
+    clearInterval: () => {},
+    console: { error: (...a) => state.errors.push(a), log: () => {}, warn: () => {} },
+    Math: math,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(logicM[1], sandbox);
+  sandbox.Game = sandbox.window.Game; // UI 块以裸标识符引用 Game
+  vm.runInContext(uiM[1], sandbox);
+
+  return {
+    Game: sandbox.window.Game,
+    boot: () => state.domReady(),
+    tick: () => state.tickCb(),
+    setNow: t => { state.fakeNow = t; },
+    pagehide: () => state.pagehide(),
+    storage, elements, state,
+  };
+}
+
+test('UI 回归：秒制时钟 2 tick 走正常分支（非离线）', () => {
+  const ui = loadUI();
+  ui.boot();                    // fakeNow=0 → newState(lastTick=0, lastBattle=0)
+  ui.setNow(1000); ui.tick();   // advance(s, 1)：dt=1 → 正常分支
+  ui.setNow(2000); ui.tick();   // advance(s, 2)
+  const st = ui.Game.debug.state();
+  // 修复前：dt≈1000>60 恒离线 → xiuwei 8000/16000、lifespan 800（坐化）、闭关归来刷屏
+  assert.equal(st.xiuwei, 20);      // 2s × 10/s（T1 时 now−lastBattle=1<5 无战斗）
+  assert.equal(st.lifespan, 1798);  // 1800 − 2，远高于离线分支的 800
+  assert.ok(st.logs.every(l => !l.text.includes('闭关归来')));
+});
+
+test('UI 回归：第 5 秒战斗触发并弹出突破抉择', () => {
+  const ui = loadUI();
+  ui.boot();
+  for (let t = 1; t <= 5; t++) { ui.setNow(t * 1000); ui.tick(); }
+  const st = ui.Game.debug.state();
+  assert.equal(st.xiuwei, 100);      // 5×10 + 战斗胜利 50
+  assert.equal(st.lifespan, 1793);   // 1800 − 5 − 2
+  assert.ok(st.pending.some(p => p.type === 'breakthrough'));
+  assert.ok(st.logs.some(l => l.text.includes('斩妖')));
+  assert.ok(st.logs.some(l => l.text.includes('修为圆满')));
+});
+
+test('UI 回归：10 tick 完整循环（战斗 / 突破可推进 / 寿元 ~1/s）', () => {
+  // 确定性回放（Math.random=0.5）的已实测轨迹（见 final-fix-report）：
+  //   T5 战斗胜利（now−lastBattle=5≥5）→ xiuwei 100 ≥ gate(0)=50 → 突破挂起
+  //   T5 点击 → realmIdx 1（lastBattle 重置为 5）
+  //   T6 修为 110 ≥ gate(1)=100 → 突破挂起 → 点击 → realmIdx 2（lastBattle=6）
+  //   T7-T10 修为 < gate(2)=200，无战斗（T10 距 lastBattle=6 仅 4s）
+  //   下一次战斗应在 T11（11−6=5）
+  const ui = loadUI();
+  ui.boot();
+  for (let t = 1; t <= 10; t++) {
+    ui.setNow(t * 1000);
+    ui.tick();
+    const st = ui.Game.debug.state();
+    const pend = st.pending.find(p => p.type === 'breakthrough');
+    if (pend) { // 模拟点击第一张突破卡（游戏唯一的交互循环）
+      const card = ui.elements.get('choices').childNodes[0];
+      assert.ok(card && typeof card.onclick === 'function');
+      card.onclick();
+    }
+  }
+  const st = ui.Game.debug.state();
+  assert.equal(st.xiuwei, 150);    // 10×10 + 1×50（T5 一场战斗）
+  assert.equal(st.lifespan, 1668); // 1800 − 10×1 − 1×2 − 2×60
+  assert.equal(st.realmIdx, 2);    // 突破 2 次（T5、T6）
+  assert.equal(st.gongfa.jian + st.gongfa.ti + st.gongfa.dan + st.gongfa.zhen, 2);
+  assert.equal(st.world, 1);       // 未误触发轮回
+  assert.equal(st.logs.filter(l => l.text.includes('斩妖')).length, 1); // T5
+  assert.ok(st.logs.every(l => !l.text.includes('闭关归来')));
+});
+
+test('UI 回归：重开保留 lastTick，120s 离线补偿生效', () => {
+  const preload = {};
+  preload[SAVE_KEY_UI] = JSON.stringify({
+    world: 1, dao: 0, realmIdx: 0, xiuwei: 0, lifespan: 1800, hp: 100,
+    gongfa: { jian: 0, ti: 0, dan: 0, zhen: 0 }, fabao: [], linggen: 0,
+    pending: [], lastTick: -120, // 关闭 2 分钟前
+  });
+  const ui = loadUI({ preload });
+  ui.boot(); // fakeNow=0 → 离线 120s
+  const st = ui.Game.debug.state();
+  assert.equal(st.xiuwei, 120 * 10 * 0.8); // 960
+  assert.ok(st.logs.some(l => l.text.includes('闭关归来')));
+  assert.equal(st.lifespan, 1800 - 120);   // 未坐化
+});
+
+test('UI 回归：gongfa:null 坏形状存档可加载，tick 不抛异常', () => {
+  const preload = {};
+  preload[SAVE_KEY_UI] = JSON.stringify({ world: 1, realmIdx: 0, gongfa: null });
+  const ui = loadUI({ preload });
+  assert.doesNotThrow(() => ui.boot());
+  const st = ui.Game.debug.state();
+  assert.equal(st.gongfa.jian, 0); // 白名单：坏形状落到新档默认值
+  ui.setNow(1000);
+  assert.doesNotThrow(() => ui.tick());
+  assert.equal(ui.Game.debug.state().xiuwei, 10);
+});
+
+test('UI 回归：tick 内 render 异常被捕获，循环不中断（规格 §6）', () => {
+  const ui = loadUI();
+  ui.boot();
+  // 绕过白名单直接注入会让 render 抛错的状态（突破选项为 null）
+  ui.Game.debug.state().pending.push({ type: 'breakthrough', options: [null] });
+  ui.setNow(1000);
+  assert.doesNotThrow(() => ui.tick());
+  assert.ok(ui.state.errors.length >= 1, 'console.error 应被记录');
+  ui.setNow(2000);
+  assert.doesNotThrow(() => ui.tick()); // 循环继续
+  assert.ok(ui.state.errors.length >= 2);
+});
+
+// ===== 读档白名单（形状校验）逻辑层测试 =====
+test('读档白名单：gongfa 坏形状 → 默认值', () => {
+  const Game = loadGame();
+  const st = fakeStorage();
+  st.setItem(Game.SAVE_KEY, JSON.stringify({ world: 1, realmIdx: 0, gongfa: null }));
+  const loaded = Game.load(st, 5000);
+  assert.equal(loaded.gongfa.jian, 0);
+  st.setItem(Game.SAVE_KEY, JSON.stringify({
+    world: 1, realmIdx: 0, gongfa: { jian: 'x', ti: 3, dan: {}, zhen: 0 },
+  }));
+  const loaded2 = Game.load(st, 5000);
+  assert.equal(loaded2.gongfa.ti, 3);
+  assert.equal(loaded2.gongfa.jian, 0);
+  assert.equal(loaded2.gongfa.dan, 0);
+});
+
+test('读档白名单：lastTick 保留，非法时回退 now', () => {
+  const Game = loadGame();
+  const st = fakeStorage();
+  st.setItem(Game.SAVE_KEY, JSON.stringify({ world: 1, realmIdx: 0, lastTick: 1000 }));
+  assert.equal(Game.load(st, 5000).lastTick, 1000); // 修复前：恒被 load 重置为 5000
+  st.setItem(Game.SAVE_KEY, JSON.stringify({ world: 1, realmIdx: 0, lastTick: 'bad' }));
+  assert.equal(Game.load(st, 5000).lastTick, 5000);
+});
+
+test('读档白名单：realmIdx 越界收敛 [0,26]，world 保留', () => {
+  const Game = loadGame();
+  const st = fakeStorage();
+  st.setItem(Game.SAVE_KEY, JSON.stringify({ world: 1, realmIdx: 999 }));
+  assert.equal(Game.load(st, 5000).realmIdx, 26);
+  st.setItem(Game.SAVE_KEY, JSON.stringify({ world: 1, realmIdx: -3 }));
+  assert.equal(Game.load(st, 5000).realmIdx, 0);
+  st.setItem(Game.SAVE_KEY, JSON.stringify({ world: 7, realmIdx: 0 }));
+  assert.equal(Game.load(st, 5000).world, 7);
+});
+
+test('读档白名单：prevGongfa/prevXiuwei 跨重开保留', () => {
+  const Game = loadGame();
+  const st = fakeStorage();
+  st.setItem(Game.SAVE_KEY, JSON.stringify({
+    world: 1, realmIdx: 0,
+    prevGongfa: { jian: 2, ti: 1, dan: 0, zhen: 0 }, prevXiuwei: 9999,
+  }));
+  const loaded = Game.load(st, 5000);
+  assert.equal(loaded.prevGongfa.jian, 2);
+  assert.equal(loaded.prevGongfa.ti, 1);
+  assert.equal(loaded.prevXiuwei, 9999);
+});
+
+test('遗泽：衣钵相传在无前世功法时不崩溃、不改状态', () => {
+  const Game = loadGame();
+  const s = S(); // 无 prevGongfa
+  assert.doesNotThrow(() => Game.applyYize(s, { key: 'yibo', name: '衣钵相传' }, () => 0, 1000));
+  assert.equal(s.gongfa.jian + s.gongfa.ti + s.gongfa.dan + s.gongfa.zhen, 0);
+});

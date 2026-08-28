@@ -80,6 +80,7 @@
         lifespan: CONFIG.lifespan0, hp: CONFIG.hp0,
         gongfa: { jian: 0, ti: 0, dan: 0, zhen: 0 },
         fabao: [], linggen: 0, pending: [], logs: [],
+        prevGongfa: {}, prevXiuwei: 0,
         lastTick: now, lastBattle: now,
       };
     }
@@ -112,7 +113,7 @@
       return p;
     }
     function gate(s) {
-      // Math.round 消浮点噪声：50 * 2.3^1 在 JS 中为 114.99999999999999
+      // 2dp 舍入：0.85 阵修因子可能产生浮点噪声（如 50×2.0×0.85 → 84.999…）
       return Math.round(CONFIG.gateBase * Math.pow(CONFIG.gateRate, s.realmIdx)
         * (s.gongfa.zhen >= 3 ? 0.85 : 1) * 100) / 100;
     }
@@ -176,7 +177,9 @@
     }
     function applyYize(s, opt, rng, now) {
       if (opt.key === 'yibo') {
-        const keys = Object.keys(s.prevGongfa).filter(k => s.prevGongfa[k] > 0);
+        const g = s.prevGongfa || {};
+        const keys = Object.keys(g).filter(k => g[k] > 0);
+        if (!keys.length) return; // 存档损坏或重开丢 prevGongfa：不崩溃、不改状态
         const k = keys[Math.floor(rng() * keys.length)];
         s.gongfa[k] += 1;
       } else if (opt.key === 'linggen') {
@@ -284,8 +287,29 @@
         if (typeof d !== 'object' || d === null) return null;
         if (typeof d.world !== 'number' || typeof d.realmIdx !== 'number') return null;
         const s = newState(now);
-        Object.assign(s, d);
-        s.lastTick = now;
+        // 白名单合并：只拷贝类型合法的字段，坏形状（gongfa:null 等）落到新档默认值
+        const fin = v => typeof v === 'number' && isFinite(v);
+        if (fin(d.world)) s.world = d.world;
+        if (fin(d.dao)) s.dao = d.dao;
+        if (fin(d.xiuwei)) s.xiuwei = d.xiuwei;
+        if (fin(d.hp)) s.hp = d.hp;
+        if (fin(d.lifespan)) s.lifespan = d.lifespan;
+        if (fin(d.linggen)) s.linggen = d.linggen;
+        if (fin(d.lastTick)) s.lastTick = d.lastTick; // 保留离线起点（8h/16h 上限兜底陈旧时间戳）
+        if (fin(d.prevXiuwei)) s.prevXiuwei = d.prevXiuwei;
+        if (fin(d.realmIdx)) s.realmIdx = Math.max(0, Math.min(26, Math.floor(d.realmIdx)));
+        if (d.gongfa && typeof d.gongfa === 'object') {
+          for (const k of ['jian', 'ti', 'dan', 'zhen']) {
+            if (fin(d.gongfa[k])) s.gongfa[k] = d.gongfa[k];
+          }
+        }
+        if (d.prevGongfa && typeof d.prevGongfa === 'object') {
+          for (const k of ['jian', 'ti', 'dan', 'zhen']) {
+            if (fin(d.prevGongfa[k])) s.prevGongfa[k] = d.prevGongfa[k];
+          }
+        }
+        if (Array.isArray(d.fabao)) s.fabao = d.fabao.filter(x => typeof x === 'string');
+        if (Array.isArray(d.pending)) s.pending = d.pending.filter(x => x && typeof x === 'object');
         s.logs = [];
         return s;
       } catch (e) {
@@ -320,22 +344,28 @@
     function boot() {
       var storage = Game.storage = (typeof localStorage !== 'undefined' && localStorage)
         ? localStorage : Game.memoryStorage();
-      var s = Game.load(storage, Date.now()) || Game.newState(Date.now());
-      Game.offlineGain(s, Date.now(), Math.random);
+      // 引擎时间单位是秒：所有跨界调用必须传 nowSec（Date.now()/1000），否则 dt≈1000 恒走离线分支
+      var nowSec = Date.now() / 1000;
+      var s = Game.load(storage, nowSec) || Game.newState(nowSec);
+      Game.offlineGain(s, nowSec, Math.random);
 
       var speed = 1;
       var intervalId = null;
-      var lastSave = Date.now();
+      var lastSave = Date.now(); // 毫秒，仅用于 UI 侧自动存档节流
       var clickCount = 0;
 
       function tick() {
-        var now = Date.now();
-        Game.advance(s, now, Math.random);
-        if (now - lastSave >= Game.CONFIG.saveEvery * 1000) {
-          Game.save(s, storage);
-          lastSave = now;
+        try {
+          var now = Date.now();
+          Game.advance(s, now / 1000, Math.random);
+          if (now - lastSave >= Game.CONFIG.saveEvery * 1000) {
+            Game.save(s, storage);
+            lastSave = now;
+          }
+          render();
+        } catch (e) {
+          console.error('tick 异常', e); // 规格 §6：tick 内异常不中断循环，render 保持最后好状态
         }
-        render();
       }
       function startInterval() {
         if (intervalId) clearInterval(intervalId);
@@ -386,7 +416,7 @@
             '<div class="tag">' + o.tag + (o.note ? ' · ' + o.note : '') + '</div>' +
             '<div class="desc">' + o.desc + '</div>';
           card.onclick = function (opt) { return function () {
-            Game.applyBreakthrough(s, opt, Math.random, Date.now());
+            Game.applyBreakthrough(s, opt, Math.random, Date.now() / 1000);
             Game.save(s, storage);
             render();
           }; }(o);
@@ -404,7 +434,7 @@
             span.className = 'mini';
             span.textContent = o.icon + ' ' + o.name;
             span.onclick = function () {
-              Game.applyYize(s, o, Math.random, Date.now());
+              Game.applyYize(s, o, Math.random, Date.now() / 1000);
               Game.save(s, storage);
               render();
             };
@@ -432,7 +462,7 @@
           }
           render();
         },
-        die: function () { s.lifespan = 0; Game.advance(s, Date.now(), Math.random); render(); },
+        die: function () { s.lifespan = 0; Game.advance(s, Date.now() / 1000, Math.random); render(); },
         speed: function (n) { speed = Math.max(1, n || 1); startInterval(); },
         state: function () { return s; },
       };
