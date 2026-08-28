@@ -617,3 +617,48 @@ test('遗泽：衣钵相传在无前世功法时不崩溃、不改状态', () =>
   assert.doesNotThrow(() => Game.applyYize(s, { key: 'yibo', name: '衣钵相传' }, () => 0, 1000));
   assert.equal(s.gongfa.jian + s.gongfa.ti + s.gongfa.dan + s.gongfa.zhen, 0);
 });
+
+// ===== 观景模式测试 =====
+// 注：fs/vm/path 与 HTML_PATH 已在文件顶部定义，此处复用，不重复 require。
+function loadScenic(extra = {}) {
+  const html = fs.readFileSync(HTML_PATH, 'utf8');
+  const m = html.match(/<script id="game-scenic">([\s\S]*?)<\/script>/);
+  if (!m) throw new Error('game-scenic script block not found');
+  const ctxStub = {
+    clearRect() {}, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
+    arc() {}, fill() {}, stroke() {}, closePath() {}, quadraticCurveTo() {},
+    save() {}, restore() {},
+    createLinearGradient() { return { addColorStop() {} }; },
+    createRadialGradient() { return { addColorStop() {} }; },
+  };
+  const raf = { cb: null, id: 0, cancelled: [] };
+  const sandbox = {
+    window: Object.assign({}, extra.window || {}),
+    document: Object.assign({
+      hidden: false,
+      addEventListener() {}, removeEventListener() {},
+      body: { classList: { toggle() {}, add() {}, remove() {} } },
+      createElement() { return { style: {}, classList: { add() {}, remove() {} }, appendChild() {}, addEventListener() {}, remove() {} }; },
+    }, extra.document || {}),
+    requestAnimationFrame(fn) { raf.cb = fn; return ++raf.id; },
+    cancelAnimationFrame(id) { raf.cancelled.push(id); },
+    Math, Date, JSON, console,
+  };
+  sandbox.window.document = sandbox.document;
+  sandbox.window.requestAnimationFrame = sandbox.requestAnimationFrame;
+  sandbox.window.cancelAnimationFrame = sandbox.cancelAnimationFrame;
+  vm.createContext(sandbox);
+  vm.runInContext(m[1], sandbox);
+  return { Scenic: sandbox.window.Scenic, raf, sandbox };
+}
+
+test('观景骨架：attach/setScenic/isScenic 存在且可切换', () => {
+  const { Scenic } = loadScenic();
+  const deps = { getState: () => ({}), body: { classList: { add() {}, remove() {}, toggle() {} } }, logWrap: {} };
+  Scenic.attach(deps);
+  assert.equal(Scenic.isScenic(), false);
+  Scenic.setScenic(true);
+  assert.equal(Scenic.isScenic(), true);
+  Scenic.setScenic(false);
+  assert.equal(Scenic.isScenic(), false);
+});

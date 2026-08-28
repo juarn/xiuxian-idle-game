@@ -28,6 +28,9 @@
   #foot { padding:4px 16px; border-top:1px solid var(--line); color:var(--dim); font-size:11px; display:flex; justify-content:space-between; }
   #debug { display:none; color:var(--dim); }
   #debug.show { display:inline; }
+  #scenic-btn { cursor: pointer; color: var(--dim); border: 1px solid var(--line); border-radius: 3px; padding: 1px 8px; font-size: 11px; user-select: none; }
+  #scenic-btn:hover { color: var(--acc); border-color: var(--acc); }
+  body.scenic { background: #0b1020; }
 </style>
 </head>
 <body>
@@ -381,7 +384,8 @@
             '<span class="bar"><i style="width:' + Math.max(0, Math.min(100, s.lifespan / Game.maxLifespan(s) * 100)) + '%"></i></span></span>' +
           '<span>修为 <b>' + Game.formatNum(s.xiuwei) + '</b> / ' + Game.formatNum(Game.gate(s)) + '</span>' +
           '<span>战力 <b>' + Game.formatNum(Game.power(s)) + '</b></span>' +
-          '<span>道行 <b>' + Game.formatNum(s.dao) + '</b></span>';
+          '<span>道行 <b>' + Game.formatNum(s.dao) + '</b></span>' +
+          '<span id="scenic-btn" title="观景模式 (Alt+W)">观</span>';
 
         var logBox = el('log');
         var lastText = logBox.lastChild ? logBox.lastChild.textContent : '';
@@ -401,6 +405,23 @@
         var pendY = s.pending.filter(function (p) { return p.type === 'yize'; });
         renderChoices(el('choices'), pendB.length ? pendB[0] : null);
         renderYize(el('yize'), pendY.length ? pendY[0] : null);
+      }
+      // ===== 观景模式切换 =====
+      var scenic = false;
+      function setScenic(on) {
+        scenic = !!on;
+        document.body.classList.toggle('scenic', scenic);
+        if (window.Scenic) window.Scenic.setScenic(scenic);
+        render();
+      }
+      function initScenic() {
+        if (!window.Scenic) return;
+        window.Scenic.attach({ getState: function () { return s; }, body: document.body, logWrap: document.getElementById('log') });
+        var btn = document.getElementById('scenic-btn');
+        if (btn) btn.onclick = function () { setScenic(!scenic); };
+        window.addEventListener('keydown', function (e) {
+          if (e.altKey && (e.key === 'w' || e.key === 'W')) { e.preventDefault(); setScenic(!scenic); }
+        });
       }
       function renderChoices(host, pend) {
         host.innerHTML = '';
@@ -450,6 +471,7 @@
           document.getElementById('debug').className = 'show';
         }
       };
+      initScenic();
       startInterval();
       window.addEventListener('pagehide', function () { Game.save(s, storage); });
       render();
@@ -466,11 +488,30 @@
         speed: function (n) { speed = Math.max(1, n || 1); startInterval(); },
         state: function () { return s; },
       };
+
+      window.Game.__ui = {
+        setScenic: setScenic,
+        isScenic: function () { return scenic; },
+        getScenicRoot: function () { return window.Scenic || null; },
+      };
     }
     document.addEventListener('DOMContentLoaded', function () {
       if (window.Game) Game.boot = boot;
       if (window.Game && typeof window.Game.boot === 'function') window.Game.boot();
     });
+  })();
+  </script>
+  <script id="game-scenic">
+  (function () {
+    'use strict';
+    // —— 观景引擎：后续任务在此填充 ——
+    var deps = null;
+    var scenicOn = false;
+    function attach(d) { deps = d; }
+    function setScenic(on) { scenicOn = !!on; }
+    function isScenic() { return scenicOn; }
+    var root = typeof window !== 'undefined' ? window : globalThis;
+    root.Scenic = { attach: attach, setScenic: setScenic, isScenic: isScenic };
   })();
   </script>
 </body>
