@@ -662,3 +662,113 @@ test('观景骨架：attach/setScenic/isScenic 存在且可切换', () => {
   Scenic.setScenic(false);
   assert.equal(Scenic.isScenic(), false);
 });
+
+// ===== 观景 UI 接线回归（「观」按钮委托点击修复）=====
+// 把 game-logic + game-scenic + game-ui 三块放入同一沙箱，用可捕获 click 监听的元素桩
+// 驱动真实 boot/tick 路径。回归对象：旧实现把 onclick 一次性 attach 到 #scenic-btn，
+// 而 initScenic() 在首次 render() 之前执行（元素尚未渲染）→ 监听被 if(btn) 守卫静默跳过；
+// 且 render() 每 tick 重建 status.innerHTML 会替换按钮元素 → 即使挂上也 1 秒内失效。
+function makeClickableElStub() {
+  const el = makeElStub();
+  el.listeners = { click: null };
+  el.addEventListener = (ev, cb) => { if (ev === 'click') el.listeners.click = cb; };
+  return el;
+}
+
+function loadScenicUI() {
+  const html = fs.readFileSync(HTML_PATH, 'utf8');
+  const logicM = html.match(/<script id="game-logic">([\s\S]*?)<\/script>/);
+  const scenicM = html.match(/<script id="game-scenic">([\s\S]*?)<\/script>/);
+  const uiM = html.match(/<script id="game-ui">([\s\S]*?)<\/script>/);
+  if (!logicM || !scenicM || !uiM) throw new Error('game-logic/game-scenic/game-ui script block not found');
+
+  const state = { fakeNow: 0, tickCb: null, domReady: null, pagehide: null, keydown: null, errors: [] };
+  const elements = new Map();
+  const getEl = id => {
+    if (!elements.has(id)) elements.set(id, makeClickableElStub());
+    return elements.get(id);
+  };
+  const bodyClassList = {
+    _set: new Set(),
+    add(c) { this._set.add(c); },
+    remove(c) { this._set.delete(c); },
+    toggle(c, force) {
+      const on = force === undefined ? !this._set.has(c) : !!force;
+      if (on) this._set.add(c); else this._set.delete(c);
+      return on;
+    },
+    has(c) { return this._set.has(c); },
+  };
+  const storage = (() => {
+    const m = new Map();
+    return {
+      getItem: k => (m.has(k) ? m.get(k) : null),
+      setItem: (k, v) => { m.set(k, String(v)); },
+      removeItem: k => { m.delete(k); },
+    };
+  })();
+  const math = Object.create(Math);
+  math.random = () => 0.5;
+
+  const sandbox = {
+    window: {
+      addEventListener: (ev, cb) => { if (ev === 'pagehide') state.pagehide = cb; if (ev === 'keydown') state.keydown = cb; },
+    },
+    Date: { now: () => state.fakeNow },
+    document: {
+      getElementById: getEl,
+      createElement: () => makeElStub(),
+      createTextNode: t => ({ nodeType: 3, textContent: String(t) }),
+      addEventListener: (ev, cb) => { if (ev === 'DOMContentLoaded') state.domReady = cb; },
+      body: { classList: bodyClassList },
+    },
+    localStorage: storage,
+    setInterval: fn => { state.tickCb = fn; return 1; },
+    clearInterval: () => {},
+    console: { error: (...a) => state.errors.push(a), log: () => {}, warn: () => {} },
+    Math: math,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(logicM[1], sandbox);
+  vm.runInContext(scenicM[1], sandbox); // 先跑 game-scenic：boot 时 window.Scenic 已存在
+  sandbox.Game = sandbox.window.Game;   // UI 块以裸标识符引用 Game
+  vm.runInContext(uiM[1], sandbox);
+
+  return {
+    Game: sandbox.window.Game,
+    boot: () => state.domReady(),
+    tick: () => state.tickCb(),
+    setNow: t => { state.fakeNow = t; },
+    bodyClassList, elements, state,
+  };
+}
+
+test('UI 接线：观景按钮委托点击 + tick 重建后仍可切换', () => {
+  const ui = loadScenicUI();
+  ui.boot();
+  // 委托挂在 #status 容器上，不依赖 #scenic-btn 在 initScenic() 执行时已渲染
+  const status = ui.elements.get('status');
+  assert.ok(typeof status.listeners.click === 'function', 'status 上应有委托 click 监听');
+
+  // 1) Game.__ui.setScenic(true) → body.scenic class 切换
+  ui.Game.__ui.setScenic(true);
+  assert.equal(ui.bodyClassList.has('scenic'), true);
+
+  // 2) 模拟委托点击 #scenic-btn → isScenic 翻转（false）
+  status.listeners.click({ target: { id: 'scenic-btn' } });
+  assert.equal(ui.Game.__ui.isScenic(), false);
+
+  // 3) 两次 tick（status.innerHTML 每次重建）后委托仍有效 → 再次点击翻转（true）
+  ui.setNow(1000); ui.tick();
+  ui.setNow(2000); ui.tick();
+  status.listeners.click({ target: { id: 'scenic-btn' } });
+  assert.equal(ui.Game.__ui.isScenic(), true);
+
+  // 非按钮目标点击不误触发
+  status.listeners.click({ target: { id: 'log' } });
+  assert.equal(ui.Game.__ui.isScenic(), true);
+
+  // 4) Alt+W 快捷键同样可翻转
+  ui.state.keydown({ altKey: true, key: 'W', preventDefault() {} });
+  assert.equal(ui.Game.__ui.isScenic(), false);
+});

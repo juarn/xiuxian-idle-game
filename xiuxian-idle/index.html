@@ -417,8 +417,13 @@
       function initScenic() {
         if (!window.Scenic) return;
         window.Scenic.attach({ getState: function () { return s; }, body: document.body, logWrap: document.getElementById('log') });
-        var btn = document.getElementById('scenic-btn');
-        if (btn) btn.onclick = function () { setScenic(!scenic); };
+        // 委托到 #status 容器而非一次性 attach 到 #scenic-btn：
+        // initScenic() 在首次 render() 之前执行（按钮尚未渲染），且 render() 每 tick
+        // 重建 status.innerHTML 会替换按钮元素本身——旧实现 onclick 被 if(btn) 守卫静默跳过，
+        // 即便挂上也会在 1 秒内失效（审查发现的重要缺陷）。
+        document.getElementById('status').addEventListener('click', function (e) {
+          if (e.target && e.target.id === 'scenic-btn') setScenic(!scenic);
+        });
         window.addEventListener('keydown', function (e) {
           if (e.altKey && (e.key === 'w' || e.key === 'W')) { e.preventDefault(); setScenic(!scenic); }
         });
