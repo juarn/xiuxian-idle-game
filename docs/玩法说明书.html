@@ -1,0 +1,515 @@
+<title>修仙轮回玩法手册</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@600;900&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<style>
+  /* ============ 主题令牌：宣纸（光） / 玄墨（暗） ============ */
+  :root {
+    --ground: #F2EBD9;
+    --surface: #FAF5E6;
+    --surface-2: #F4EDD9;
+    --ink: #241D14;
+    --ink-dim: #6B5F4A;
+    --line: #D9CBA9;
+    --cinnabar: #9E3B28;
+    --cinnabar-deep: #7E2D1F;
+    --jade: #3E6B55;
+    --jade-soft: #7FA98F;
+    --gold: #8F6B2A;
+    --wash: rgba(158, 59, 40, 0.07);
+    --wash-jade: rgba(62, 107, 85, 0.08);
+    --shadow: rgba(60, 45, 25, 0.12);
+    --ring: rgba(158, 59, 40, 0.55);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #141009;
+      --surface: #1D1710;
+      --surface-2: #221B12;
+      --ink: #E6D9BD;
+      --ink-dim: #9A8A63;
+      --line: #3B3120;
+      --cinnabar: #C05A40;
+      --cinnabar-deep: #A34A33;
+      --jade: #7FA98F;
+      --jade-soft: #5E8A72;
+      --gold: #C9A86A;
+      --wash: rgba(192, 90, 64, 0.10);
+      --wash-jade: rgba(127, 169, 143, 0.09);
+      --shadow: rgba(0, 0, 0, 0.4);
+      --ring: rgba(192, 90, 64, 0.6);
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #141009;
+    --surface: #1D1710;
+    --surface-2: #221B12;
+    --ink: #E6D9BD;
+    --ink-dim: #9A8A63;
+    --line: #3B3120;
+    --cinnabar: #C05A40;
+    --cinnabar-deep: #A34A33;
+    --jade: #7FA98F;
+    --jade-soft: #5E8A72;
+    --gold: #C9A86A;
+    --wash: rgba(192, 90, 64, 0.10);
+    --wash-jade: rgba(127, 169, 143, 0.09);
+    --shadow: rgba(0, 0, 0, 0.4);
+    --ring: rgba(192, 90, 64, 0.6);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    font-size: 16px;
+    line-height: 1.9;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* 纸纹噪点 */
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    opacity: 0.05;
+    background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2"/><feColorMatrix type="matrix" values="0 0 0 0 0.55 0 0 0 0 0.45 0 0 0 0 0.32 0 0 0 0.5 0"/></filter><rect width="200" height="200" filter="url(%23n)"/></svg>');
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 0 24px 90px; position: relative; z-index: 1; }
+
+  /* ============ Hero ============ */
+  .hero { position: relative; padding: 84px 0 40px; text-align: center; }
+  .hero::before, .hero::after {
+    content: ""; position: absolute; left: 0; right: 0; height: 26px;
+    background: var(--line); opacity: 0.35;
+    -webkit-mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="10" viewBox="0 0 24 10"><path d="M0 5 L4 5 L4 9 L8 9 L8 1 L12 1 L12 9 L16 9 L16 5 L20 5" fill="none" stroke="black" stroke-width="1.6"/></svg>') repeat-x;
+    mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="10" viewBox="0 0 24 10"><path d="M0 5 L4 5 L4 9 L8 9 L8 1 L12 1 L12 9 L16 9 L16 5 L20 5" fill="none" stroke="black" stroke-width="1.6"/></svg>') repeat-x;
+  }
+  .hero::before { top: 36px; }
+  .hero::after { bottom: 0; }
+  .eyebrow {
+    font-size: 12px; letter-spacing: 0.5em; color: var(--cinnabar);
+    font-weight: 500; padding-left: 0.5em;
+  }
+  .taiji { width: 56px; height: 56px; margin: 22px auto 18px; display: block; }
+  .title {
+    font-family: "Ma Shan Zheng", "Noto Serif SC", serif;
+    font-size: clamp(3.4rem, 11vw, 5.6rem);
+    line-height: 1.25; letter-spacing: 0.16em; padding-left: 0.16em;
+    text-wrap: balance; position: relative;
+  }
+  .title .red { color: var(--cinnabar); }
+  .sub { font-size: 1.02rem; color: var(--ink-dim); max-width: 30em; margin: 10px auto 0; }
+  /* 对联 */
+  .couplet { display: flex; justify-content: center; gap: 14px; margin-top: 22px; }
+  .couplet span {
+    writing-mode: vertical-rl; font-family: "Noto Serif SC", serif;
+    font-size: 13px; letter-spacing: 0.42em; color: var(--ink-dim);
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    padding: 8px 4px;
+  }
+  .couplet span b { color: var(--ink); font-weight: 600; }
+  .seal-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 30px; }
+  .seal {
+    font-family: "Noto Serif SC", serif; font-size: 13px; letter-spacing: 0.18em;
+    color: var(--cinnabar); padding: 7px 16px 7px 18px;
+    border: 1px solid var(--cinnabar); border-radius: 3px; position: relative;
+    background: var(--surface); box-shadow: 0 1px 2px var(--shadow);
+  }
+  .seal::before { content: ""; position: absolute; inset: 3px; border: 1px solid var(--ring); border-radius: 1px; pointer-events: none; }
+  /* 入场动效 */
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  @keyframes stamp { 0% { opacity: 0; transform: scale(1.5); } 70% { opacity: 1; transform: scale(0.94); } 100% { transform: scale(1); } }
+  .hero > * { animation: rise 0.6s ease both; }
+  .hero .taiji { animation: stamp 0.5s ease both 0.15s; }
+  .hero .title { animation-delay: 0.05s; }
+  .hero .sub { animation-delay: 0.12s; }
+  .hero .couplet { animation-delay: 0.2s; }
+  .hero .seal-row { animation-delay: 0.28s; }
+  .seal-row .seal { animation: stamp 0.4s ease both; }
+  .seal-row .seal:nth-child(1) { animation-delay: 0.34s; }
+  .seal-row .seal:nth-child(2) { animation-delay: 0.42s; }
+  .seal-row .seal:nth-child(3) { animation-delay: 0.5s; }
+
+  /* ============ 章节 ============ */
+  section { margin-top: 76px; }
+  .sec-head { display: flex; align-items: center; gap: 18px; padding-bottom: 14px; position: relative; }
+  .sec-head::after { /* 回纹饰条 */
+    content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 4px;
+    background: repeating-linear-gradient(90deg,
+      var(--cinnabar) 0 3px, transparent 3px 11px,
+      var(--cinnabar) 11px 14px, transparent 14px 22px);
+    opacity: 0.55;
+  }
+  .stamp {
+    flex: none; width: 52px; height: 52px; position: relative;
+    display: grid; place-items: center;
+    font-family: "Ma Shan Zheng", serif; font-size: 30px; color: var(--cinnabar);
+    background: var(--surface);
+  }
+  .stamp::before { content: ""; position: absolute; inset: 0; border: 2px solid var(--cinnabar); border-radius: 8px; }
+  .stamp::after { content: ""; position: absolute; inset: 4px; border: 1px solid var(--ring); border-radius: 5px; }
+  h2 { font-family: "Noto Serif SC", "Songti SC", serif; font-size: 1.7rem; font-weight: 900; letter-spacing: 0.1em; }
+  .sec-sub { color: var(--ink-dim); font-size: 0.92rem; margin-top: 2px; }
+  .sec-head .right { min-width: 0; }
+  .body { margin-top: 28px; max-width: 38em; }
+  p + p { margin-top: 14px; }
+  b, strong { font-weight: 700; }
+  em { color: var(--jade); font-style: normal; font-weight: 600; }
+  .num { font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; font-size: 0.92em; }
+  .hl { color: var(--cinnabar); font-weight: 700; }
+
+  /* ============ 周天图 ============ */
+  .zhou { margin-top: 34px; text-align: center; }
+  .zhou svg { width: 100%; max-width: 440px; height: auto; }
+  .zhou-caption { color: var(--ink-dim); font-size: 0.88rem; margin-top: 6px; letter-spacing: 0.2em; }
+  .zhou .nodelabel { font-family: "Noto Serif SC", serif; font-weight: 900; font-size: 17px; }
+  .zhou .nodelabel-sub { font-size: 10.5px; letter-spacing: 0.15em; }
+  .zhou .edge { font-size: 10.5px; letter-spacing: 0.1em; }
+
+  /* ============ 卡片 ============ */
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 30px; }
+  .card {
+    position: relative; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 20px 22px 18px;
+    box-shadow: 0 2px 5px var(--shadow);
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  }
+  .card:hover { transform: translateY(-3px); box-shadow: 0 6px 14px var(--shadow); border-color: var(--gold); }
+  .card::before, .card::after {
+    content: ""; position: absolute; width: 14px; height: 14px; pointer-events: none;
+  }
+  .card::before { top: 5px; left: 5px; border-top: 2px solid var(--cinnabar); border-left: 2px solid var(--cinnabar); border-radius: 3px 0 0 0; }
+  .card::after { bottom: 5px; right: 5px; border-bottom: 2px solid var(--cinnabar); border-right: 2px solid var(--cinnabar); border-radius: 0 0 3px 0; }
+  .card h3 { font-family: "Noto Serif SC", serif; font-size: 1.08rem; font-weight: 900; letter-spacing: 0.06em; margin-bottom: 8px; display: flex; align-items: baseline; gap: 8px; }
+  .card h3 .tag {
+    font-family: "Noto Sans SC", sans-serif; font-size: 11px; font-weight: 500;
+    color: var(--cinnabar); border: 1px solid var(--cinnabar-soft, var(--cinnabar));
+    border-radius: 3px; padding: 1px 8px; letter-spacing: 0.14em; white-space: nowrap;
+  }
+  .card p { font-size: 0.92rem; color: var(--ink-dim); }
+  .card p b { color: var(--ink); }
+
+  /* ============ 表格 ============ */
+  .table-wrap { margin-top: 28px; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 2px 5px var(--shadow); }
+  table { width: 100%; border-collapse: collapse; min-width: 560px; }
+  thead th {
+    font-size: 12px; letter-spacing: 0.22em; text-align: left; font-weight: 700;
+    color: var(--cinnabar); padding: 14px 18px; white-space: nowrap;
+    border-bottom: 2px solid var(--cinnabar);
+    background: linear-gradient(var(--wash), var(--wash));
+  }
+  td { padding: 13px 18px; border-bottom: 1px solid var(--line); font-size: 0.95rem; vertical-align: top; }
+  tbody tr:nth-child(even) { background: var(--surface-2); }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr { transition: background 0.15s ease; }
+  tbody tr:hover { background: var(--wash); }
+  .liaison { background: var(--wash-jade) !important; border-left: 3px solid var(--jade); }
+  td b { font-family: "Noto Serif SC", serif; font-weight: 900; }
+  .tcap { font-family: "Noto Serif SC", serif; font-size: 1.12rem; font-weight: 900; letter-spacing: 0.08em; margin: 36px 0 0; display: flex; align-items: center; gap: 10px; }
+  .tcap::before { content: "◆"; color: var(--cinnabar); font-size: 0.7em; }
+
+  /* ============ 注记 ============ */
+  .note {
+    margin-top: 26px; border-left: 3px solid var(--cinnabar);
+    background: linear-gradient(90deg, var(--wash), transparent 70%), var(--surface);
+    padding: 14px 20px; font-size: 0.93rem; color: var(--ink-dim);
+    border-radius: 0 10px 10px 0; position: relative;
+  }
+  .note::before { content: "注"; position: absolute; right: 14px; top: 12px; font-family: "Ma Shan Zheng", serif; font-size: 20px; color: var(--cinnabar); opacity: 0.5; }
+
+  /* ============ 列表 ============ */
+  ol.steps { margin: 20px 0 0 26px; counter-reset: step; list-style: none; }
+  ol.steps li { counter-increment: step; margin-bottom: 12px; position: relative; padding-left: 40px; }
+  ol.steps li::before {
+    content: counter(step, cjk-ideographic); font-family: "Noto Serif SC", serif;
+    font-size: 13px; color: var(--surface); background: var(--cinnabar);
+    border-radius: 3px; width: 26px; height: 26px; display: inline-grid; place-items: center;
+    position: absolute; left: 0; top: 2px; letter-spacing: 0;
+  }
+  ul.tips { margin: 24px 0 0; list-style: none; }
+  ul.tips li {
+    position: relative; background: var(--surface); border: 1px solid var(--line);
+    border-radius: 10px; padding: 16px 20px 16px 58px; margin-bottom: 14px;
+    box-shadow: 0 2px 4px var(--shadow);
+    transition: transform 0.18s ease, border-color 0.18s ease;
+  }
+  ul.tips li:hover { transform: translateX(4px); border-color: var(--cinnabar); }
+  ul.tips li::before {
+    content: attr(data-xinfa); font-family: "Ma Shan Zheng", serif; font-size: 26px;
+    color: var(--cinnabar); position: absolute; left: 16px; top: 12px; opacity: 0.9;
+  }
+  ul.tips b { display: block; margin-bottom: 2px; }
+  ul.tips .why { color: var(--ink-dim); font-size: 0.9rem; }
+
+  /* ============ 落款 ============ */
+  footer {
+    margin-top: 90px; text-align: center; color: var(--ink-dim); font-size: 0.85rem;
+    border-top: 2px solid var(--ink); position: relative; padding-top: 30px;
+  }
+  footer::before {
+    content: "☯"; position: absolute; top: -13px; left: 50%; transform: translateX(-50%);
+    background: var(--ground); padding: 0 14px; color: var(--cinnabar); font-size: 15px;
+  }
+  .colophon { font-family: "Noto Serif SC", serif; letter-spacing: 0.3em; color: var(--ink); font-size: 0.9rem; margin-bottom: 14px; }
+  footer p + p { margin-top: 6px; }
+  footer .num { font-size: 0.82rem; }
+  kbd {
+    font-family: "JetBrains Mono", Consolas, monospace; font-size: 0.85em;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 1px 7px;
+  }
+  a { color: var(--cinnabar); }
+  a:focus-visible, .card:focus-visible, button:focus-visible { outline: 2px solid var(--cinnabar); outline-offset: 3px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+  @media (max-width: 560px) {
+    main { padding: 0 16px 70px; }
+    .couplet { display: none; }
+    .hero { padding-top: 64px; }
+    .sec-head { flex-wrap: wrap; gap: 12px; }
+    ul.tips li { padding-left: 50px; }
+  }
+</style>
+
+<main>
+
+  <!-- ============ Hero ============ -->
+  <header class="hero">
+    <p class="eyebrow">灵气观测台 v0.1 · 玩法手册</p>
+    <svg class="taiji" viewBox="0 0 56 56" aria-hidden="true">
+      <circle cx="28" cy="28" r="26" fill="var(--surface)" stroke="var(--cinnabar)" stroke-width="2"/>
+      <path d="M28 2 A26 26 0 0 1 28 54 A13 13 0 0 1 28 28 A13 13 0 0 0 28 2 Z" fill="var(--cinnabar)"/>
+      <circle cx="28" cy="15" r="4.5" fill="var(--surface)"/>
+      <circle cx="28" cy="41" r="4.5" fill="var(--cinnabar)"/>
+    </svg>
+    <h1 class="title">修<span class="red">仙</span>轮回</h1>
+    <p class="sub">一个挂机修炼的肉鸽小游戏——战斗全自动，你唯一要做的事，是偶尔回来做一个选择。</p>
+    <div class="couplet" aria-hidden="true">
+      <span>一念入道，<b>挂机即修行</b></span>
+      <span><b>抉择即机缘</b>，三选定前路</span>
+    </div>
+    <div class="seal-row">
+      <span class="seal">约 30 分钟一轮</span>
+      <span class="seal">每秒都在变强</span>
+      <span class="seal">单文件 · 零依赖</span>
+    </div>
+  </header>
+
+  <!-- ============ 炼气 ============ -->
+  <section id="lianqi">
+    <div class="sec-head">
+      <div class="stamp" aria-hidden="true">炼</div>
+      <div class="right">
+        <h2>炼气 · 三十秒上手</h2>
+        <div class="sec-sub">学完这一节，你就可以开始摸了</div>
+      </div>
+    </div>
+    <div class="body">
+      <p>双击打开 <span class="num">index.html</span>，游戏立刻开始运转——不需要注册、不需要点击开始、不需要任何操作。你扮演一位修士，<b>活着就自动修炼，死了就自动转世</b>，全程零手动。</p>
+      <p>三条铁律，其余都可以不知道：</p>
+      <ol class="steps">
+        <li><b>修炼、战斗、升级全部自动。</b>你挂机的每一秒，修为都在涨。</li>
+        <li><b>选择就是唯一的操作。</b>弹出抉择时修炼会暂停等你——不来不亏，来了才变强。</li>
+        <li><b>死不是失败，是转世。</b>寿元耗尽即坐化，道行入账，带着遗泽重开一世。</li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ============ 筑基 ============ -->
+  <section id="zhuji">
+    <div class="sec-head">
+      <div class="stamp" aria-hidden="true">筑</div>
+      <div class="right">
+        <h2>筑基 · 周天循环</h2>
+        <div class="sec-sub">整个游戏就是这一个环，转世只是环的接缝</div>
+      </div>
+    </div>
+
+    <div class="zhou">
+      <svg viewBox="0 0 440 440" role="img" aria-label="周天循环图：修炼为枢纽，连接战妖、突破、坐化、遗泽">
+        <!-- 轨道 -->
+        <circle cx="220" cy="220" r="186" fill="none" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 7" opacity="0.7"/>
+        <circle cx="220" cy="220" r="120" fill="none" stroke="var(--line)" stroke-width="1" opacity="0.45"/>
+        <!-- 枢纽：修炼 -->
+        <circle cx="220" cy="220" r="52" fill="var(--surface)" stroke="var(--cinnabar)" stroke-width="2"/>
+        <path d="M220 168 A52 52 0 0 1 220 272 A26 26 0 0 1 220 220 A26 26 0 0 0 220 168 Z" fill="var(--cinnabar)" opacity="0.85"/>
+        <circle cx="220" cy="194" r="8" fill="var(--surface)"/>
+        <circle cx="220" cy="246" r="8" fill="var(--cinnabar)"/>
+        <text x="220" y="292" text-anchor="middle" class="nodelabel" fill="var(--ink)">修炼</text>
+        <text x="220" y="308" text-anchor="middle" class="nodelabel-sub" fill="var(--ink-dim)">修为每秒增长</text>
+        <!-- 卫星：战妖（上） -->
+        <circle cx="220" cy="74" r="34" fill="var(--surface)" stroke="var(--jade)" stroke-width="1.6"/>
+        <text x="220" y="71" text-anchor="middle" class="nodelabel" fill="var(--jade)">战妖</text>
+        <text x="220" y="86" text-anchor="middle" class="nodelabel-sub" fill="var(--ink-dim)">每 5 秒一判</text>
+        <line x1="220" y1="106" x2="220" y2="164" stroke="var(--line)" stroke-width="1.4" marker-end="url(#arr)"/>
+        <line x1="220" y1="168" x2="220" y2="108" stroke="var(--line)" stroke-width="1.4" marker-end="url(#arr)"/>
+        <text x="246" y="140" text-anchor="start" class="edge" fill="var(--ink-dim)">胜负皆演</text>
+        <!-- 卫星：突破（右） -->
+        <circle cx="366" cy="220" r="34" fill="var(--surface)" stroke="var(--cinnabar)" stroke-width="1.6"/>
+        <text x="366" y="217" text-anchor="middle" class="nodelabel" fill="var(--cinnabar)">突破</text>
+        <text x="366" y="232" text-anchor="middle" class="nodelabel-sub" fill="var(--ink-dim)">修为满 · 3 选 1</text>
+        <line x1="344" y1="208" x2="274" y2="208" stroke="var(--line)" stroke-width="1.4" marker-end="url(#arr)"/>
+        <line x1="276" y1="232" x2="342" y2="232" stroke="var(--line)" stroke-width="1.4" marker-end="url(#arr)"/>
+        <text x="306" y="200" text-anchor="middle" class="edge" fill="var(--ink-dim)">触发</text>
+        <text x="306" y="252" text-anchor="middle" class="edge" fill="var(--ink-dim)">择后续行</text>
+        <!-- 卫星：坐化（下） -->
+        <circle cx="220" cy="366" r="34" fill="var(--surface)" stroke="var(--gold)" stroke-width="1.6"/>
+        <text x="220" y="363" text-anchor="middle" class="nodelabel" fill="var(--gold)">坐化</text>
+        <text x="220" y="378" text-anchor="middle" class="nodelabel-sub" fill="var(--ink-dim)">寿元尽 · 道行入账</text>
+        <line x1="220" y1="334" x2="220" y2="276" stroke="var(--cinnabar)" stroke-width="1.6" stroke-dasharray="4 5" marker-end="url(#arr)"/>
+        <text x="248" y="310" text-anchor="start" class="edge" fill="var(--cinnabar)">寿元耗尽</text>
+        <!-- 卫星：遗泽（左） -->
+        <circle cx="74" cy="220" r="34" fill="var(--surface)" stroke="var(--jade)" stroke-width="1.6"/>
+        <text x="74" y="217" text-anchor="middle" class="nodelabel" fill="var(--jade)">遗泽</text>
+        <text x="74" y="232" text-anchor="middle" class="nodelabel-sub" fill="var(--ink-dim)">转世 · 3 选 1</text>
+        <line x1="96" y1="208" x2="166" y2="208" stroke="var(--line)" stroke-width="1.4" marker-end="url(#arr)"/>
+        <line x1="164" y1="232" x2="98" y2="232" stroke="var(--line)" stroke-width="1.4" marker-end="url(#arr)"/>
+        <text x="132" y="200" text-anchor="middle" class="edge" fill="var(--ink-dim)">新一世</text>
+        <text x="132" y="252" text-anchor="middle" class="edge" fill="var(--ink-dim)">择优而续</text>
+        <!-- 坐化 → 遗泽 -->
+        <path d="M 208 348 Q 160 340 112 260" fill="none" stroke="var(--gold)" stroke-width="1.4" stroke-dasharray="4 5" marker-end="url(#arr)"/>
+        <text x="120" y="330" text-anchor="middle" class="edge" fill="var(--gold)">转世</text>
+        <defs>
+          <marker id="arr" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0 0 L8 4 L0 8 Z" fill="context-stroke"/>
+          </marker>
+        </defs>
+      </svg>
+      <p class="zhou-caption">周 天 循 环 —— 修炼是枢纽，一切围绕它转</p>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>修为 <span class="tag">货币</span></h3>
+        <p>增长的唯一指标。攒够门槛数触发突破抉择；战斗胜利另有斩获。</p>
+      </div>
+      <div class="card">
+        <h3>寿元 <span class="tag">倒计时</span></h3>
+        <p>初始 <span class="num">1800</span> 秒（约半小时），修炼每秒扣 <span class="num">1</span>，战斗额外扣 <span class="num">2</span>，突破扣 <span class="num">60</span>。归零即坐化转世。</p>
+      </div>
+      <div class="card">
+        <h3>战力 <span class="tag">自动战斗</span></h3>
+        <p>每 5 秒与妖兽比对：胜 +修为，败 -5% 血量。血量低于 <span class="num">30%</span> 自动闭关疗伤，回满再战。</p>
+      </div>
+      <div class="card">
+        <h3>道行 <span class="tag">生涯记录</span></h3>
+        <p>坐化时按突破次数结算，跨世永存。目前是纯纪录——你的修行履历，看它慢慢涨就是乐趣。</p>
+      </div>
+    </div>
+    <div class="note"><b>摸鱼关键：</b>突破抉择弹出时，修炼、战斗、寿元<b>全部冻结</b>。老板来了直接切走，回来再选，一秒都不亏。</div>
+  </section>
+
+  <!-- ============ 金丹 ============ -->
+  <section id="jindan">
+    <div class="sec-head">
+      <div class="stamp" aria-hidden="true">金</div>
+      <div class="right">
+        <h2>金丹 · 抉择体系</h2>
+        <div class="sec-sub">每次突破随机 3 项，四系道途可叠加，专精吃联动</div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>道途</th><th>每层效果</th><th>同系 3 层联动</th></tr></thead>
+        <tbody>
+          <tr><td><b>⚔️ 剑修</b></td><td>战力 +30%</td><td>第 4 层起每层额外 +50% 战力</td></tr>
+          <tr><td><b>🛡️ 体修</b></td><td>寿元上限 +25%</td><td>血量回复 +100%</td></tr>
+          <tr><td><b>💊 丹修</b></td><td>血量回复 +50%</td><td class="liaison">战败不消耗寿元</td></tr>
+          <tr><td><b>🧿 阵修</b></td><td>修为效率 +25%</td><td>突破门槛 -15%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="body">
+      <p>抉择池共 <span class="num">8</span> 项（四道途 + 四法宝），每次洗牌取 3。功法可反复拿、无限叠；法宝<b>每件唯一</b>，拿到即绝版。同系功法攒到 3 层触发联动——<em>专精一路吃到联动，杂修各面均衡</em>，这是每局的构筑选择题。</p>
+    </div>
+  </section>
+
+  <!-- ============ 元婴 ============ -->
+  <section id="yuanying">
+    <div class="sec-head">
+      <div class="stamp" aria-hidden="true">元</div>
+      <div class="right">
+        <h2>元婴 · 法宝与遗泽</h2>
+        <div class="sec-sub">法宝是一世之缘，遗泽是跨世之根</div>
+      </div>
+    </div>
+    <h3 class="tcap">法宝（按境界解锁，各唯一）</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>法宝</th><th>解锁</th><th>效果</th></tr></thead>
+        <tbody>
+          <tr><td>🪞 太虚镜</td><td>筑基·前期<br/><span class="num">第 3 次突破后</span></td><td>战斗胜利修为 ×2</td></tr>
+          <tr><td>🔔 混沌钟</td><td>金丹·前期<br/><span class="num">第 6 次突破后</span></td><td>寿元消耗 -20%</td></tr>
+          <tr><td>🗡️ 诛仙剑</td><td>元婴·前期<br/><span class="num">第 9 次突破后</span></td><td>战力 +100%，寿元消耗 +10%（双刃剑）</td></tr>
+          <tr><td>🗼 玲珑塔</td><td>化神·前期<br/><span class="num">第 12 次突破后</span></td><td>离线补偿上限 ×2（8 小时 → 16 小时）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3 class="tcap">遗泽（转世时 3 选 1，决定下一世的起点）</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>遗泽</th><th>效果</th><th>适用</th></tr></thead>
+        <tbody>
+          <tr><td>📜 衣钵相传</td><td>随机保留前世 1 层功法</td><td>想延续上一世的道途</td></tr>
+          <tr><td>✨ 先天灵根</td><td>效率永久 +10%，跨世叠加</td><td class="liaison">长期主义者，越叠越夸张</td></tr>
+          <tr><td>🧠 转世宿慧</td><td>初始修为 = 前世最终修为的 5%</td><td>速成流派，前期冲境界</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note"><b>遗泽挂起规则：</b>转世后遗泽选择不阻塞修炼，可随时补选；若一直不选，到下一次突破被选定时，天意自动随机。想自己定方向，记得点。</div>
+  </section>
+
+  <!-- ============ 化神 ============ -->
+  <section id="huashen">
+    <div class="sec-head">
+      <div class="stamp" aria-hidden="true">化</div>
+      <div class="right">
+        <h2>化神 · 数值速查</h2>
+        <div class="sec-sub">看一眼就懂的底层公式，全部按秒计</div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>系统</th><th>公式</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr><td>修为速率</td><td class="num">10 × (1+0.25×阵修层) × (1+0.1×灵根层)</td><td>每秒</td></tr>
+          <tr><td>突破门槛</td><td class="num">50 × 2.0<sup>境界序</sup></td><td>境界序 0 起；阵修 3 层后 ×0.85</td></tr>
+          <tr><td>战力</td><td class="num">10 × (1+0.1×境界序) × 剑修加成 × 诛仙剑</td><td>剑修 3 层后每层 +0.5</td></tr>
+          <tr><td>妖兽战力</td><td class="num">你的战力 × (0.8 ~ 1.2)</td><td>每 5 秒一判，胜败皆有可能</td></tr>
+          <tr><td>寿元上限</td><td class="num">1800 × (1+0.25×体修层)</td><td>约半小时起，可拉长</td></tr>
+          <tr><td>血量回复</td><td class="num">1 × (1+0.5×丹修层 + 3层联动)</td><td>战败 -5% 血；&lt;30% 闭关</td></tr>
+          <tr><td>离线补偿</td><td class="num">离线秒数 × 10 × 效率 × 0.8</td><td>上限 8h（玲珑塔 16h）；寿元照常扣</td></tr>
+          <tr><td>道行</td><td class="num">坐化时 + 本世突破次数 × 10</td><td>跨世累计</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="body">
+      <p>境界共 <b>9 大层 × 3 小阶 = 27 次突破</b>：炼气 → 筑基 → 金丹 → 元婴 → 化神 → 炼虚 → 合体 → 大乘 → 渡劫。前 5 次突破合计约 <span class="hl">2 分半</span>——摸鱼间隙正好点一轮。</p>
+    </div>
+  </section>
+
+  <!-- ============ 渡劫 ============ -->
+  <section id="dujie">
+    <div class="sec-head">
+      <div class="stamp" aria-hidden="true">渡</div>
+      <div class="right">
+        <h2>渡劫 · 摸鱼心法</h2>
+        <div class="sec-sub">从"能玩"到"会玩"，五条心法</div>
+      </div>
+    </div>
+    <ul class="tips">
+      <li data-xinfa="一"><b>专精一系，吃联动。</b>四系任意攒到 3 层都有质变：丹修 3 层"战败不耗寿元"是续航质变；阵修 3 层"门槛 -15%"全期收益。<span class="why">—— 杂修均衡，专修起飞。</span></li>
+      <li data-xinfa="二"><b>遗泽优先 ✨ 先天灵根。</b>每世 +10% 效率永久叠加，是唯一滚雪球的来源，三四十世后效率翻几倍。<span class="why">—— 衣钵适合道途未成型时保底，宿慧适合冲刺前几世。</span></li>
+      <li data-xinfa="三"><b>诛仙剑是双刃，谨慎接。</b>战力翻倍很爽，但寿元消耗 +10%，每局更短。打进度拿它，打道行别拿。<span class="why">—— 混沌钟 + 体修是长寿流，太虚镜 + 阵修是速修流。</span></li>
+      <li data-xinfa="四"><b>体修 = 更长的一世 = 更多突破 = 更多道行。</b>寿元上限直接决定一局能点几次突破，是"道行流"的底层引擎。</li>
+      <li data-xinfa="五"><b>突破暂停时，什么都不亏。</b>抉择挂起期间全冻结——这是游戏为你设计的"老板检测"机制，放心切走。</li>
+    </ul>
+  </section>
+
+  <!-- ============ 落款 ============ -->
+  <footer>
+    <p class="colophon">灵 气 观 测 台 · 岁次丙午七月刊 · 作于摸鱼时</p>
+    <p><b>调试面板（游戏内）：</b>连点左下角版本号 5 次，或在控制台使用 <span class="num">Game.debug</span>——<span class="num">give(n)</span> 加修为、<span class="num">breakthrough()</span> 直接触发突破、<span class="num">die()</span> 立即转世、<span class="num">state()</span> 查看存档。</p>
+    <p><b>已知事项：</b><span class="num">debug.speed(n)</span> 只加快界面刷新节奏、不加速游戏时间；存档在 <span class="num">localStorage</span>，清除浏览器数据即删档；离线超过寿元上限会直接坐化转世——回来看到的可能是下一世。</p>
+  </footer>
+
+</main>
