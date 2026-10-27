@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>灵气观测台 v0.1</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171b22; --line:#262c36; --txt:#c8d0da; --dim:#5b6572; --acc:#7fb069; --warn:#e0a458; --bad:#d1685c; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--txt); font:13px/1.6 "Cascadia Mono", Consolas, "Microsoft YaHei", monospace; height:100vh; display:flex; flex-direction:column; }
+  #status { display:flex; gap:24px; padding:10px 16px; border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap; }
+  #status b { color:var(--acc); font-weight:normal; }
+  .bar { width:120px; height:6px; background:var(--line); border-radius:3px; display:inline-block; vertical-align:middle; margin-left:6px; }
+  .bar i { display:block; height:100%; background:var(--acc); border-radius:3px; transition:width .5s; }
+  #log { flex:1; overflow-y:auto; padding:10px 16px; }
+  #log p { margin:0 0 2px; color:var(--dim); }
+  #log p.hot { color:var(--txt); }
+  #choices { display:none; position:fixed; inset:0; background:rgba(8,10,14,.82); align-items:center; justify-content:center; gap:16px; z-index:10; }
+  #choices.show { display:flex; }
+  .card { width:220px; padding:16px; background:var(--panel); border:1px solid var(--line); border-radius:8px; cursor:pointer; }
+  .card:hover { border-color:var(--acc); }
+  .card .ico { font-size:26px; }
+  .card .tag { color:var(--warn); font-size:11px; }
+  .card .desc { color:var(--dim); font-size:12px; margin-top:6px; }
+  #yize { display:none; position:fixed; bottom:0; left:0; right:0; background:var(--panel); border-top:1px solid var(--line); padding:10px 16px; gap:12px; align-items:center; z-index:9; }
+  #yize.show { display:flex; }
+  #yize .mini { cursor:pointer; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12px; }
+  #yize .mini:hover { border-color:var(--acc); }
+  #foot { padding:4px 16px; border-top:1px solid var(--line); color:var(--dim); font-size:11px; display:flex; justify-content:space-between; }
+  #debug { display:none; color:var(--dim); }
+  #debug.show { display:inline; }
+  #scenic-btn { cursor: pointer; color: var(--dim); border: 1px solid var(--line); border-radius: 3px; padding: 1px 8px; font-size: 11px; user-select: none; }
+  #scenic-btn:hover { color: var(--acc); border-color: var(--acc); }
+  body.scenic #sound-btn { cursor: pointer; margin-left: 8px; opacity: 0.7; }
+  body.scenic #sound-btn:hover { opacity: 1; }
+  body.scenic { background: #0b1020; }
+  /* 观景 canvas 只在不打扰 UI 时显示：低调模式隐藏（退出观景后无残留帧），观景模式置底 */
+  #scenic-bg { display: none; }
+  body.scenic #scenic-bg { display: block; }
+  /* 静态 UI（状态栏/日志/页脚）须在 z-index:0 的 canvas 之上：positioned + z-index:1 */
+  body.scenic #status, body.scenic #foot { position: relative; z-index: 1; }
+  body.scenic #log { position: relative; z-index: 1; }
+  /* 观景 CSS 全部门禁（规格 §2 低调模式零残留）：飘字/仪式类前缀 body.scenic（keyframes 本身无法前缀） */
+  body.scenic .bfloat {
+    position: absolute; pointer-events: none; font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 14px; font-weight: 600; animation: bfloat-rise 1.2s ease-out forwards; z-index: 5;
+  }
+  body.scenic .bfloat-win { color: #E3B23C; }
+  body.scenic .bfloat-lose { color: #D97A7A; }
+  @keyframes bfloat-rise { 0% { opacity: 0; transform: translateY(6px); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-34px); } }
+  /* 受伤红闪（规格 §4）：class 挂在 #status 容器（render 每 tick 重建的是容器内 HTML，容器本身不替换） */
+  body.scenic #status.damaged { animation: dmg-flash 0.4s ease-out; }
+  @keyframes dmg-flash { 0% { box-shadow: inset 0 0 0 999px rgba(217, 90, 80, 0.18); } 100% { box-shadow: none; } }
+  /* 战力数字变化脉冲（规格 §4）：.pwr 注入 pwr-pulse 后轻微放大一次 */
+  body.scenic .pwr-pulse { animation: pwr-pop 0.3s ease-out; }
+  @keyframes pwr-pop { 0% { transform: scale(1.06); } 100% { transform: scale(1); } }
+  body.scenic .celebration {
+    position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
+    background: radial-gradient(circle, rgba(255, 215, 130, 0.35) 0%, rgba(0, 0, 0, 0.55) 70%);
+    animation: celeb-flash 0.5s ease-out both; cursor: pointer;
+  }
+  @keyframes celeb-flash { 0% { opacity: 0; } 100% { opacity: 1; } }
+  body.scenic .celeb-text {
+    font-family: "Noto Serif SC", serif; font-size: 3rem; font-weight: 900; color: #F5E3B8;
+    text-shadow: 0 0 24px rgba(255, 215, 130, 0.8); letter-spacing: 0.2em; animation: celeb-pop 0.6s ease-out both;
+  }
+  @keyframes celeb-pop { 0% { transform: scale(0.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+  body.scenic .celeb-ring {
+    position: absolute; width: 300px; height: 300px; border-radius: 50%;
+    border: 2px solid rgba(255, 215, 130, 0.6); animation: celeb-spin 2.4s linear infinite;
+    box-shadow: 0 0 40px rgba(255, 200, 100, 0.4), inset 0 0 40px rgba(255, 200, 100, 0.25);
+  }
+  @keyframes celeb-spin { to { transform: rotate(360deg); } }
+  body.scenic .spark { display: inline-block; vertical-align: middle; margin-left: 8px; }
+  body.scenic .donut { display: inline-block; vertical-align: middle; }
+  body.scenic .pwr { display: inline-block; width: 70px; height: 6px; background: var(--line); border-radius: 3px; vertical-align: middle; margin-left: 8px; }
+  body.scenic .pwr i { display: block; height: 100%; background: var(--acc); border-radius: 3px; transition: width .4s ease; }
+  body.scenic #log p { padding-left: 0; }
+  body.scenic #log p::before { content: attr(data-ico); margin-right: 6px; }
+</style>
+</head>
+<body>
+  <div id="status"></div>
+  <div id="log"></div>
+  <div id="choices"></div>
+  <div id="yize"></div>
+  <div id="foot"><span id="ver">灵气观测台 v0.1</span><span id="debug">debug: give() breakthrough() die() speed(n) state()</span></div>
+  <script id="game-logic">
+  (function () {
+    'use strict';
+    // ===== 常量 =====
+    const REALMS = ['炼气','筑基','金丹','元婴','化神','炼虚','合体','大乘','渡劫'];
+    const SUB_STAGES = ['前期','中期','后期'];
+    const CONFIG = {
+      baseXiuwei: 10,        // 基础修为/秒
+      battleGain: 50,        // 战斗胜利基础修为
+      battleEvery: 5,        // 战斗间隔秒
+      gateBase: 50,          // 突破门槛基数
+      gateRate: 2.0,         // 门槛增长倍率（节奏验收：前5次突破 50×(1+2+4+8+16)/10 = 155s ≈ 2.6 分钟）
+      lifespan0: 1800,       // 初始寿元秒
+      battleLifespan: 2,     // 每次战斗寿元消耗
+      breakthroughLifespan: 60,
+      hp0: 100, hpRegen0: 1,
+      offlineRate: 0.8, offlineCap: 8 * 3600,
+      saveEvery: 10,
+    };
+    const GONGFA = {
+      jian: { name: '剑修', icon: '⚔️', tag: '道途', desc: '战力 +30% / 层；3 层后每层再 +50%' },
+      ti:   { name: '体修', icon: '🛡️', tag: '道途', desc: '寿元上限 +25% / 层；3 层联动：回复 +100%' },
+      dan:  { name: '丹修', icon: '💊', tag: '道途', desc: '血量回复 +50% / 层；3 层联动：战败不耗寿元' },
+      zhen: { name: '阵修', icon: '🧿', tag: '道途', desc: '修为效率 +25% / 层；3 层联动：突破门槛 -15%' },
+    };
+    const FABAO = {
+      taixu:    { name: '太虚镜', icon: '🪞', tag: '法宝', desc: '战斗胜利修为 ×2', unlock: 3 },
+      huntun:   { name: '混沌钟', icon: '🔔', tag: '法宝', desc: '寿元消耗 -20%', unlock: 6 },
+      zhuxian:  { name: '诛仙剑', icon: '🗡️', tag: '法宝', desc: '战力 +100%，寿元消耗 +10%', unlock: 9 },
+      linglong: { name: '玲珑塔', icon: '🗼', tag: '法宝', desc: '离线补偿上限 ×2', unlock: 12 },
+    };
+    const YIZE = {
+      yibo:    { name: '衣钵相传', icon: '📜', tag: '遗泽', desc: '随机保留前世 1 个功法' },
+      linggen: { name: '先天灵根', icon: '✨', tag: '遗泽', desc: '效率永久 +10%（跨世叠加）' },
+      suhui:   { name: '转世宿慧', icon: '🧠', tag: '遗泽', desc: '初始修为 = 前世最终修为 × 5%' },
+    };
+
+    // ===== 状态 =====
+    function newState(now) {
+      return {
+        world: 1, dao: 0, realmIdx: 0, xiuwei: 0,
+        lifespan: CONFIG.lifespan0, hp: CONFIG.hp0,
+        gongfa: { jian: 0, ti: 0, dan: 0, zhen: 0 },
+        fabao: [], linggen: 0, pending: [], logs: [],
+        prevGongfa: {}, prevXiuwei: 0,
+        lastTick: now, lastBattle: now,
+      };
+    }
+
+    // ===== 基础数值 =====
+    function realmLabel(idx) {
+      return REALMS[Math.floor(idx / 3)] + '·' + SUB_STAGES[idx % 3];
+    }
+    function formatNum(n) {
+      if (n < 1000) return String(Math.floor(n));
+      if (n < 1e6) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+      if (n < 1e9) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+      return (n / 1e9).toFixed(1).replace(/\.0$/, '') + 'B';
+    }
+    function gainMult(s) { return (1 + 0.25 * s.gongfa.zhen) * (1 + 0.1 * s.linggen); }
+    function effXiuwei(s) { return CONFIG.baseXiuwei * gainMult(s); }
+    function drainFactor(s) {
+      let f = 1;
+      if (s.fabao.includes('huntun')) f *= 0.8;
+      if (s.fabao.includes('zhuxian')) f *= 1.1;
+      return f;
+    }
+    function maxLifespan(s) { return Math.floor(CONFIG.lifespan0 * (1 + 0.25 * s.gongfa.ti)); }
+    function maxHp(s) { return CONFIG.hp0; }
+    function hpRegen(s) { return CONFIG.hpRegen0 * (1 + 0.5 * s.gongfa.dan + (s.gongfa.dan >= 3 ? 1 : 0)); }
+    function power(s) {
+      let p = 10 * (1 + 0.1 * s.realmIdx)
+        * (1 + 0.3 * s.gongfa.jian + (s.gongfa.jian >= 4 ? 0.5 * (s.gongfa.jian - 3) : 0));
+      if (s.fabao.includes('zhuxian')) p *= 2;
+      return p;
+    }
+    function gate(s) {
+      // 2dp 舍入：0.85 阵修因子可能产生浮点噪声（如 50×2.0×0.85 → 84.999…）
+      return Math.round(CONFIG.gateBase * Math.pow(CONFIG.gateRate, s.realmIdx)
+        * (s.gongfa.zhen >= 3 ? 0.85 : 1) * 100) / 100;
+    }
+
+    // ===== 战斗 =====
+    function beastPower(s, rng) {
+      return power(s) * (0.8 + 0.4 * rng());
+    }
+    function battle(s, now, rng) {
+      s.lastBattle = now;
+      if (s.hp < maxHp(s) * 0.3) {
+        s.logs.push({ t: now, text: '气血不足，闭关疗伤' });
+        return { closed: true };
+      }
+      const bp = power(s);
+      const beast = beastPower(s, rng);
+      if (beast <= bp) {
+        const gain = Math.floor(CONFIG.battleGain * gainMult(s)
+          * (s.fabao.includes('taixu') ? 2 : 1));
+        s.xiuwei += gain;
+        if (s.gongfa.dan < 3) s.lifespan -= CONFIG.battleLifespan;
+        s.logs.push({ t: now, text: '斩妖，+' + formatNum(gain) + ' 修为' });
+        return { win: true, gain };
+      }
+      s.hp = Math.max(1, s.hp - Math.ceil(maxHp(s) * 0.05));
+      if (s.gongfa.dan < 3) s.lifespan -= CONFIG.battleLifespan;
+      s.logs.push({ t: now, text: '战败，气血受损' });
+      return { win: false };
+    }
+
+    // ===== 轮回与遗泽 =====
+    function rollYizeChoices(s) {
+      const opts = [];
+      if (s.prevGongfa && Object.values(s.prevGongfa).some(v => v > 0)) {
+        opts.push({ type: 'yize', key: 'yibo', ...YIZE.yibo });
+      }
+      opts.push({ type: 'yize', key: 'linggen', ...YIZE.linggen });
+      opts.push({
+        type: 'yize', key: 'suhui', ...YIZE.suhui,
+        note: '≈ ' + formatNum(Math.floor((s.prevXiuwei || 0) * 0.05)) + ' 修为',
+      });
+      return opts;
+    }
+    function reincarnate(s, now, rng) {
+      const gain = s.realmIdx * 10;
+      s.dao += gain;
+      s.prevGongfa = { ...s.gongfa };
+      s.prevXiuwei = s.xiuwei;
+      s.world += 1;
+      s.realmIdx = 0;
+      s.xiuwei = 0;
+      s.hp = CONFIG.hp0;
+      s.lifespan = CONFIG.lifespan0;
+      s.gongfa = { jian: 0, ti: 0, dan: 0, zhen: 0 };
+      s.fabao = [];
+      s.pending = [];
+      s.logs.push({ t: now, text: '第 ' + s.world + ' 世 · 坐化转世，道行 +' + gain });
+      s.pending.push({ type: 'yize', options: rollYizeChoices(s) });
+      s.lastTick = now;
+      s.lastBattle = now;
+    }
+    function applyYize(s, opt, rng, now) {
+      if (opt.key === 'yibo') {
+        const g = s.prevGongfa || {};
+        const keys = Object.keys(g).filter(k => g[k] > 0);
+        if (!keys.length) return; // 存档损坏或重开丢 prevGongfa：不崩溃、不改状态
+        const k = keys[Math.floor(rng() * keys.length)];
+        s.gongfa[k] += 1;
+      } else if (opt.key === 'linggen') {
+        s.linggen += 1;
+      } else if (opt.key === 'suhui') {
+        s.xiuwei += Math.floor((s.prevXiuwei || 0) * 0.05);
+      }
+      s.pending = s.pending.filter(p => p.type !== 'yize');
+      s.logs.push({ t: now, text: '遗泽：' + opt.name });
+    }
+    function autoYize(s, rng, now) {
+      const y = s.pending.find(p => p.type === 'yize');
+      if (y) {
+        s.logs.push({ t: now, text: '遗泽未决，天意随机' });
+        applyYize(s, y.options[Math.floor(rng() * y.options.length)], rng, now);
+      }
+    }
+
+    // ===== 突破抉择 =====
+    function rollBreakthroughChoices(s, rng) {
+      const pool = [];
+      for (const k of Object.keys(GONGFA)) pool.push({ type: 'gongfa', key: k, ...GONGFA[k] });
+      for (const k of Object.keys(FABAO)) {
+        if (s.realmIdx >= FABAO[k].unlock && !s.fabao.includes(k)) {
+          pool.push({ type: 'fabao', key: k, ...FABAO[k] });
+        }
+      }
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+      }
+      return pool.slice(0, 3);
+    }
+    function applyBreakthrough(s, opt, rng, now) {
+      if (s.pending.some(p => p.type === 'yize')) autoYize(s, rng, now);
+      if (opt.type === 'gongfa') s.gongfa[opt.key] += 1;
+      if (opt.type === 'fabao') s.fabao.push(opt.key);
+      const from = realmLabel(s.realmIdx);
+      s.realmIdx += 1;
+      s.lifespan = Math.max(1, s.lifespan - CONFIG.breakthroughLifespan);
+      s.pending = s.pending.filter(p => p.type !== 'breakthrough');
+      s.lastTick = now;
+      s.lastBattle = now;
+      s.logs.push({ t: now, text: '突破 ' + from + ' → ' + realmLabel(s.realmIdx) + '（' + opt.name + '）' });
+    }
+
+    // ===== 离线补偿 =====
+    function formatDur(sec) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      if (h > 0) return h + '小时' + m + '分';
+      return m + '分钟';
+    }
+    function offlineGain(s, now, rng) {
+      const elapsed = Math.max(0, now - s.lastTick);
+      if (elapsed < 1) return;
+      let cap = CONFIG.offlineCap;
+      if (s.fabao.includes('linglong')) cap *= 2;
+      const gain = Math.floor(Math.min(elapsed, cap) * CONFIG.baseXiuwei
+        * gainMult(s) * CONFIG.offlineRate);
+      s.xiuwei += gain;
+      s.lifespan -= elapsed;
+      s.lastTick = now;
+      s.lastBattle = now;
+      s.logs.push({ t: now, text: '闭关归来 +' + formatNum(gain) + ' 修为（离线 ' + formatDur(elapsed) + '）' });
+      if (s.lifespan <= 0) reincarnate(s, now, rng);
+    }
+
+    // ===== 主循环 =====
+    function advance(s, now, rng) {
+      if (s.pending.some(p => p.type === 'breakthrough')) {
+        s.lastTick = now;
+        return { paused: true };
+      }
+      const dt = Math.max(0, now - s.lastTick);
+      if (dt > 60) {
+        offlineGain(s, now, rng);
+        return { offline: true };
+      }
+      s.lastTick = now;
+      s.xiuwei += effXiuwei(s) * dt;
+      s.lifespan -= dt * drainFactor(s);
+      s.hp = Math.min(maxHp(s), s.hp + hpRegen(s) * dt);
+      if (now - s.lastBattle >= CONFIG.battleEvery) battle(s, now, rng);
+      if (s.xiuwei >= gate(s)) {
+        s.pending.push({ type: 'breakthrough', options: rollBreakthroughChoices(s, rng) });
+        s.logs.push({ t: now, text: '修为圆满，突破在即（' + realmLabel(s.realmIdx) + '）' });
+      }
+      if (s.lifespan <= 0) reincarnate(s, now, rng);
+      return {};
+    }
+
+    // ===== 存档 =====
+    const SAVE_KEY = 'xiuxian-save';
+    function save(s, storage) {
+      const rest = {};
+      for (const k of Object.keys(s)) if (k !== 'logs') rest[k] = s[k];
+      storage.setItem(SAVE_KEY, JSON.stringify(rest));
+    }
+    function load(storage, now) {
+      try {
+        const raw = storage.getItem(SAVE_KEY);
+        if (!raw) return null;
+        const d = JSON.parse(raw);
+        if (typeof d !== 'object' || d === null) return null;
+        if (typeof d.world !== 'number' || typeof d.realmIdx !== 'number') return null;
+        const s = newState(now);
+        // 白名单合并：只拷贝类型合法的字段，坏形状（gongfa:null 等）落到新档默认值
+        const fin = v => typeof v === 'number' && isFinite(v);
+        if (fin(d.world)) s.world = d.world;
+        if (fin(d.dao)) s.dao = d.dao;
+        if (fin(d.xiuwei)) s.xiuwei = d.xiuwei;
+        if (fin(d.hp)) s.hp = d.hp;
+        if (fin(d.lifespan)) s.lifespan = d.lifespan;
+        if (fin(d.linggen)) s.linggen = d.linggen;
+        if (fin(d.lastTick)) s.lastTick = d.lastTick; // 保留离线起点（8h/16h 上限兜底陈旧时间戳）
+        if (fin(d.prevXiuwei)) s.prevXiuwei = d.prevXiuwei;
+        if (fin(d.realmIdx)) s.realmIdx = Math.max(0, Math.min(26, Math.floor(d.realmIdx)));
+        if (d.gongfa && typeof d.gongfa === 'object') {
+          for (const k of ['jian', 'ti', 'dan', 'zhen']) {
+            if (fin(d.gongfa[k])) s.gongfa[k] = d.gongfa[k];
+          }
+        }
+        if (d.prevGongfa && typeof d.prevGongfa === 'object') {
+          for (const k of ['jian', 'ti', 'dan', 'zhen']) {
+            if (fin(d.prevGongfa[k])) s.prevGongfa[k] = d.prevGongfa[k];
+          }
+        }
+        if (Array.isArray(d.fabao)) s.fabao = d.fabao.filter(x => typeof x === 'string');
+        if (Array.isArray(d.pending)) s.pending = d.pending.filter(x => x && typeof x === 'object');
+        s.logs = [];
+        return s;
+      } catch (e) {
+        return null;
+      }
+    }
+    function memoryStorage() {
+      const m = {};
+      return {
+        getItem: k => (k in m ? m[k] : null),
+        setItem: (k, v) => { m[k] = String(v); },
+        removeItem: k => { delete m[k]; },
+      };
+    }
+
+    const Game = {
+      newState, realmLabel, formatNum, gainMult, effXiuwei,
+      drainFactor, maxLifespan, maxHp, hpRegen, power, gate,
+      beastPower, battle,
+      reincarnate, rollYizeChoices, applyYize, autoYize,
+      rollBreakthroughChoices, applyBreakthrough, offlineGain, advance, formatDur,
+      save, load, memoryStorage, SAVE_KEY,
+      CONFIG, REALMS, SUB_STAGES, GONGFA, FABAO, YIZE,
+    };
+    const root = typeof window !== 'undefined' ? window : globalThis;
+    root.Game = Game;
+  })();
+  </script>
+  <script id="game-ui">
+  (function () {
+    'use strict';
+    function boot() {
+      var storage = Game.storage = (typeof localStorage !== 'undefined' && localStorage)
+        ? localStorage : Game.memoryStorage();
+      // 引擎时间单位是秒：所有跨界调用必须传 nowSec（Date.now()/1000），否则 dt≈1000 恒走离线分支
+      var nowSec = Date.now() / 1000;
+      var s = Game.load(storage, nowSec) || Game.newState(nowSec);
+      Game.offlineGain(s, nowSec, Math.random);
+
+      var speed = 1;
+      var intervalId = null;
+      var lastSave = Date.now(); // 毫秒，仅用于 UI 侧自动存档节流
+      var clickCount = 0;
+
+      function tick() {
+        try {
+          var now = Date.now();
+          Game.advance(s, now / 1000, Math.random);
+          if (s.world !== lastWorld) {
+            lastWorld = s.world;
+            if (window.Scenic) window.Scenic.resetLife(); // 转世：本世战力峰值等状态清零
+          }
+          if (scenic && s.hp < prevHp) flashDamage();
+          if (scenic && Game.power(s) !== prevPower) pulsePower();
+          prevHp = s.hp;
+          prevPower = Game.power(s);
+          if (scenic && window.Scenic) {
+            if (now - lastSampleAt >= 5000) {
+              lastSampleAt = now;
+              window.Scenic.sample(s.xiuwei, now);
+            }
+          }
+          if (now - lastSave >= Game.CONFIG.saveEvery * 1000) {
+            Game.save(s, storage);
+            lastSave = now;
+          }
+          render();
+        } catch (e) {
+          console.error('tick 异常', e); // 规格 §6：tick 内异常不中断循环，render 保持最后好状态
+        }
+      }
+      function startInterval() {
+        if (intervalId) clearInterval(intervalId);
+        intervalId = setInterval(tick, Math.max(50, 1000 / speed));
+      }
+      function render() {
+        var el = function (id) { return document.getElementById(id); };
+        var status = el('status');
+        // 观景分支补检：tick 之外改状态的路径（突破点击/转世/离线）也走 render，
+        // 此处兜底捕捉 hp 下降 / 战力变化 / 世数变化（与 tick 内检查互补，tick 后重入为 no-op）
+        if (scenic) {
+          if (s.world !== lastWorld) {
+            lastWorld = s.world;
+            if (window.Scenic) window.Scenic.resetLife();
+          }
+          if (s.hp < prevHp) flashDamage();
+          if (Game.power(s) !== prevPower) pulsePower();
+        }
+        prevHp = s.hp;
+        prevPower = Game.power(s);
+        var lifeHTML = scenic && window.Scenic
+          ? window.Scenic.donutMarkup(s.lifespan, Game.maxLifespan(s))
+          : '<span class="bar"><i style="width:' + Math.max(0, Math.min(100, s.lifespan / Game.maxLifespan(s) * 100)) + '%"></i></span>';
+        // 修为 span 的 </b> 由两个分支自带：非观景需把「/ 门槛」留在 <b> 外（保持原标记逐字节不变）
+        var xiuweiHTML = scenic && window.Scenic
+          ? Game.formatNum(s.xiuwei) + window.Scenic.sparkMarkup(Date.now()) + '</b>'
+          : Game.formatNum(s.xiuwei) + '</b> / ' + Game.formatNum(Game.gate(s));
+        var pwrHTML = scenic && window.Scenic
+          ? Game.formatNum(Game.power(s)) + window.Scenic.powerMarkup(Game.power(s))
+          : Game.formatNum(Game.power(s));
+        if (scenic && window.Scenic && Date.now() <= powerPulseUntil) {
+          // 脉冲类注入 .pwr：status.innerHTML 每 tick 重建，只能在字符串层面注入
+          pwrHTML = pwrHTML.replace('<span class="pwr"', '<span class="pwr pwr-pulse"');
+        }
+        status.innerHTML =
+          '<span>第 <b>' + s.world + '</b> 世</span>' +
+          '<span>境界 <b>' + Game.realmLabel(s.realmIdx) + '</b></span>' +
+          '<span>寿元 <b>' + Math.ceil(s.lifespan) + 's</b>' +
+            lifeHTML + '</span>' +
+          '<span>修为 <b>' + xiuweiHTML + '</span>' +
+          '<span>战力 <b>' + pwrHTML + '</b></span>' +
+          '<span>道行 <b>' + Game.formatNum(s.dao) + '</b></span>' +
+          '<span id="scenic-btn" title="观景模式 (Alt+W)">观</span>' +
+          '<span id="sound-btn" style="' + (scenic ? '' : 'display:none') + '">' + (window.Scenic && window.Scenic.isSound() ? '🔊' : '🔇') + '</span>';
+
+        var logBox = el('log');
+        // 只取 renderedCount 之后的新行（上限 50 保留）；连续重复合并以「渲染文本」为基准——
+        // 观景模式 lastChild 是装饰后文本，原实现用原始文本对比恒不相等 → 战斗行每 tick 重放 + 飘字每 tick 重复
+        var rawLogs = s.logs.slice(renderedCount).slice(-50);
+        var lastRendered = logBox.lastChild ? logBox.lastChild.textContent : '';
+        var newLogs = [];
+        for (var i = 0; i < rawLogs.length; i++) {
+          var txt = rawLogs[i].text;
+          if (scenic && window.Scenic) {
+            txt = window.Scenic.decorateLogLine(txt, s.realmIdx);
+          }
+          if (txt === lastRendered) continue; // 与上一条已渲染文本相同的行合并（装饰一次、显示复用，避免重复随机妖兽名）
+          newLogs.push({ raw: rawLogs[i].text, display: txt });
+          lastRendered = txt;
+        }
+        if (newLogs.length) {
+          for (var j = 0; j < newLogs.length; j++) {
+            var p = document.createElement('p');
+            p.textContent = newLogs[j].display;
+            if (scenic && window.Scenic) {
+              p.setAttribute('data-ico', window.Scenic.iconFor(newLogs[j].display));
+            }
+            if (j === newLogs.length - 1) p.className = 'hot';
+            logBox.appendChild(p);
+          }
+          if (scenic && window.Scenic && newLogs.length) {
+            window.Scenic.ingestLogs(newLogs.map(function (l) { return l.raw; }), s.realmIdx);
+          }
+          while (logBox.childNodes.length > 60) logBox.removeChild(logBox.firstChild);
+          logBox.scrollTop = logBox.scrollHeight;
+        }
+        renderedCount = s.logs.length;
+
+        var pendB = s.pending.filter(function (p) { return p.type === 'breakthrough'; });
+        var pendY = s.pending.filter(function (p) { return p.type === 'yize'; });
+        renderChoices(el('choices'), pendB.length ? pendB[0] : null);
+        renderYize(el('yize'), pendY.length ? pendY[0] : null);
+      }
+      // ===== 观景模式切换 =====
+      var scenic = false;
+      var lastWorld = s.world; // 世数检测：转世（s.world 递增）时重置观景本世状态（战力峰值等）
+      var lastSampleAt = 0; // 观景模式修为采样节拍：每 5 秒一点（时间基准——tick 频率受 debug.speed 倍率影响，按 tick 计数会偏离规格 §6）
+      var prevHp = s.hp;        // 受伤红闪基准：每次 tick/render 后刷新
+      var prevPower = Game.power(s); // 战力脉冲基准
+      var powerPulseUntil = 0;  // 战力脉冲有效截止时刻（ms）
+      var damageTimer = null;   // 受伤红闪定时器（重入守卫：同一刻多次触发不重复叠加）
+      var renderedCount = 0; // 已渲染日志游标：render 只处理其后新增的行（修复：原 lastText 过滤在观景模式对不上装饰文本 → 每 tick 重放）
+      // 受伤红闪（规格 §4）：class 加在 #status 容器（render 每 tick 重建的是容器内 HTML，容器本身不替换）
+      function flashDamage() {
+        if (damageTimer) return;
+        var st = document.getElementById('status');
+        if (st && st.classList) st.classList.add('damaged');
+        damageTimer = setTimeout(function () {
+          damageTimer = null;
+          var st2 = document.getElementById('status');
+          if (st2 && st2.classList) st2.classList.remove('damaged');
+        }, 400);
+      }
+      // 战力数字变化脉冲（规格 §4）：置有效期标记，render 在同一趟把 pwr-pulse 注入 .pwr
+      function pulsePower() {
+        powerPulseUntil = Date.now() + 300;
+      }
+      function setScenic(on) {
+        scenic = !!on;
+        document.body.classList.toggle('scenic', scenic);
+        if (window.Scenic) window.Scenic.setScenic(scenic);
+        // 低调模式强制静音：退出观景即停掉环境音（开关状态同步关闭）
+        if (!on && window.Scenic && window.Scenic.isSound()) window.Scenic.setSound(false);
+        render();
+      }
+      function initScenic() {
+        if (!window.Scenic) return;
+        window.Scenic.attach({ getState: function () { return s; }, body: document.body, logWrap: document.getElementById('log') });
+        // 委托到 #status 容器而非一次性 attach 到 #scenic-btn：
+        // initScenic() 在首次 render() 之前执行（按钮尚未渲染），且 render() 每 tick
+        // 重建 status.innerHTML 会替换按钮元素本身——旧实现 onclick 被 if(btn) 守卫静默跳过，
+        // 即便挂上也会在 1 秒内失效（审查发现的重要缺陷）。
+        document.getElementById('status').addEventListener('click', function (e) {
+          if (e.target && e.target.id === 'sound-btn') {
+            var next = !window.Scenic.isSound();
+            window.Scenic.setSound(next);
+            render();
+          } else if (e.target && e.target.id === 'scenic-btn') {
+            setScenic(!scenic);
+          }
+        });
+        window.addEventListener('keydown', function (e) {
+          if (e.altKey && (e.key === 'w' || e.key === 'W')) { e.preventDefault(); setScenic(!scenic); }
+        });
+      }
+      function renderChoices(host, pend) {
+        host.innerHTML = '';
+        if (!pend) { host.className = ''; return; }
+        host.className = 'show';
+        for (var i = 0; i < pend.options.length; i++) {
+          var o = pend.options[i];
+          var card = document.createElement('div');
+          card.className = 'card';
+          card.innerHTML =
+            '<div class="ico">' + o.icon + '</div>' +
+            '<div class="name">' + o.name + '</div>' +
+            '<div class="tag">' + o.tag + (o.note ? ' · ' + o.note : '') + '</div>' +
+            '<div class="desc">' + o.desc + '</div>';
+          card.onclick = function (opt) { return function () {
+            Game.applyBreakthrough(s, opt, Math.random, Date.now() / 1000);
+            Game.save(s, storage);
+            if (scenic && window.Scenic) window.Scenic.celebrateBreakthrough(Game.realmLabel(s.realmIdx));
+            render();
+          }; }(o);
+          host.appendChild(card);
+        }
+      }
+      function renderYize(host, pend) {
+        host.innerHTML = '';
+        if (!pend) { host.className = ''; return; }
+        host.className = 'show';
+        host.appendChild(document.createTextNode('遗泽未决：'));
+        for (var i = 0; i < pend.options.length; i++) {
+          (function (o) {
+            var span = document.createElement('span');
+            span.className = 'mini';
+            span.textContent = o.icon + ' ' + o.name;
+            span.onclick = function () {
+              Game.applyYize(s, o, Math.random, Date.now() / 1000);
+              Game.save(s, storage);
+              render();
+            };
+            host.appendChild(span);
+          })(pend.options[i]);
+        }
+      }
+
+      document.getElementById('ver').onclick = function () {
+        clickCount++;
+        if (clickCount >= 5) {
+          clickCount = 0;
+          document.getElementById('debug').className = 'show';
+        }
+      };
+      initScenic();
+      startInterval();
+      window.addEventListener('pagehide', function () { Game.save(s, storage); });
+      render();
+
+      window.Game.debug = {
+        give: function (n) { s.xiuwei += n; render(); },
+        breakthrough: function () {
+          if (!s.pending.some(function (p) { return p.type === 'breakthrough'; })) {
+            s.pending.push({ type: 'breakthrough', options: Game.rollBreakthroughChoices(s, Math.random) });
+          }
+          render();
+        },
+        die: function () { s.lifespan = 0; Game.advance(s, Date.now() / 1000, Math.random); render(); },
+        speed: function (n) { speed = Math.max(1, n || 1); startInterval(); },
+        state: function () { return s; },
+      };
+
+      window.Game.__ui = {
+        setScenic: setScenic,
+        isScenic: function () { return scenic; },
+        getScenicRoot: function () { return window.Scenic || null; },
+        pickBeast: function (r) { return window.Scenic ? window.Scenic.pickBeast(r) : null; }, // 规格 §8 测试钩子
+      };
+    }
+    document.addEventListener('DOMContentLoaded', function () {
+      if (window.Game) Game.boot = boot;
+      if (window.Game && typeof window.Game.boot === 'function') window.Game.boot();
+    });
+  })();
+  </script>
+  <script id="game-scenic">
+  (function () {
+    'use strict';
+    var deps = null;
+    var scenicOn = false;
+    var rafId = null;
+    var canvas = null;
+    var ctx = null;
+    var stars = [];
+    var hills = [];
+    var clouds = [];
+    var parts = [];
+
+    var THEME = [
+      { name: '炼气', c: '#7FB69A' }, { name: '筑基', c: '#6FA8DC' },
+      { name: '金丹', c: '#D9A441' }, { name: '元婴', c: '#9B7EDE' },
+      { name: '化神', c: '#C9D4E3' }, { name: '炼虚', c: '#B9C0CB' },
+      { name: '合体', c: '#D97A7A' }, { name: '大乘', c: '#E3B23C' },
+      { name: '渡劫', c: '#8F7FE8' },
+    ];
+    function themeFor(realmIdx) {
+      return THEME[Math.max(0, Math.min(8, Math.floor(realmIdx / 3)))].c;
+    }
+    function ensureCanvas() {
+      if (canvas) return;
+      canvas = document.createElement('canvas');
+      canvas.id = 'scenic-bg';
+      canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;';
+      canvas.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(canvas);
+      ctx = canvas.getContext('2d');
+      resize();
+      window.addEventListener('resize', resize);
+      initStars(); initHills(); initClouds(); initParts();
+    }
+    function resize() {
+      var dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    function initStars() {
+      stars = [];
+      var n = Math.min(120, Math.floor((window.innerWidth * window.innerHeight) / 12000));
+      for (var i = 0; i < n; i++) {
+        stars.push({
+          x: Math.random() * window.innerWidth,
+          y: Math.random() * window.innerHeight * 0.8,
+          r: 0.4 + Math.random() * 1.3,
+          ph: Math.random() * Math.PI * 2,
+          sp: 0.5 + Math.random() * 1.5,
+        });
+      }
+    }
+    function initHills() {
+      hills = [{ y: 0.62, amp: 60, seed: Math.random() * 1000, c: 'rgba(30,40,70,0.55)' },
+               { y: 0.78, amp: 90, seed: Math.random() * 1000, c: 'rgba(18,26,48,0.7)' }];
+    }
+    function initClouds() {
+      clouds = [];
+      for (var i = 0; i < 7; i++) {
+        clouds.push({ x: Math.random() * window.innerWidth, y: 40 + Math.random() * (window.innerHeight * 0.5), w: 90 + Math.random() * 160, v: 3 + Math.random() * 6, ph: Math.random() * Math.PI * 2 });
+      }
+    }
+    function initParts() {
+      parts = [];
+      for (var i = 0; i < 40; i++) {
+        parts.push({ x: Math.random() * window.innerWidth, y: window.innerHeight * (0.3 + Math.random() * 0.7), r: 1 + Math.random() * 2.2, vy: 0.15 + Math.random() * 0.5, vx: (Math.random() - 0.5) * 0.3, ph: Math.random() * Math.PI * 2 });
+      }
+    }
+    // ===== 战斗可视化 =====
+    var BEASTS = [
+      ['黑风狼', '🐺'], ['铁牙猪', '🐗'], ['赤尾狐', '🦊'],
+      ['铁背犀', '🦏'], ['幽冥蛛', '🕷️'], ['碧眼妖猴', '🐒'],
+      ['雷纹豹', '🐆'], ['玄冰蟒', '🐍'], ['赤焰妖牛', '🐂'],
+      ['三目妖熊', '🐻'], ['金翅雕', '🦅'], ['裂地鳄', '🐊'],
+      ['玄冥虎', '🐯'], ['炎鳞蜥', '🦎'], ['青鸾雀', '🐦'],
+      ['血牙蛟', '🐲'], ['幽影傀儡', '🗿'], ['千手魔藤', '🌿'],
+      ['吞天蟒', '🐍'], ['镇岳玄龟', '🐢'], ['赤炼魔', '🧌'],
+      ['九尾天狐', '🦊'], ['星陨妖', '🪐'], ['玄天古兽', '🦣'],
+      ['雷劫兽', '⚡'], ['心魔', '👹'], ['真龙', '🐉'],
+    ];
+    function pickBeast(realmIdx) {
+      var tier = Math.max(0, Math.min(8, Math.floor((realmIdx || 0) / 3)));
+      var pool = BEASTS.slice(tier * 3, tier * 3 + 3);
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+    function decorateLogLine(text, realmIdx) {
+      if (text.indexOf('斩妖') === 0) {
+        var b = pickBeast(realmIdx);
+        return '斩妖·' + b[0] + ' ' + b[1] + text.slice(2);
+      }
+      if (text.indexOf('战败') === 0) {
+        var b2 = pickBeast(realmIdx);
+        return '战败·' + b2[0] + ' ' + b2[1] + text.slice(2);
+      }
+      return text;
+    }
+    function spawnFloat(win, amount) {
+      if (!deps || !deps.logWrap) return;
+      var f = document.createElement('div');
+      f.className = 'bfloat ' + (win ? 'bfloat-win' : 'bfloat-lose');
+      f.textContent = win ? ('+' + amount + ' 修为') : ('-' + amount + ' 气血');
+      deps.logWrap.appendChild(f);
+      // 测试钩子：globalThis 在 vm 沙箱即 sandbox 本体（window 是独立嵌套对象），
+      // 浏览器中 globalThis === window；沙箱测试断言 sandbox.__floats 递增。
+      if (typeof globalThis !== 'undefined') globalThis.__floats = (globalThis.__floats || 0) + 1;
+      var self = f;
+      setTimeout(function () { if (self.parentNode) self.parentNode.removeChild(self); }, 1400);
+    }
+    function ingestLogs(lines, realmIdx) {
+      for (var i = 0; i < lines.length; i++) {
+        // 胜利修为经 formatNum 可能为 1.2K/3.5M 形式（长尾高倍率+太虚镜），放宽数字匹配
+        var m = /^(斩妖)，\+([\d.]+[KMB]?|\d+) 修为$/.exec(lines[i]);
+        if (m) { spawnFloat(true, m[2]); continue; }
+        if (/^战败，气血受损$/.test(lines[i])) spawnFloat(false, 5);
+      }
+    }
+    function getBeastCount() { return BEASTS.length; }
+
+    // ===== 突破仪式 =====
+    function celebrateBreakthrough(label) {
+      if (soundOn) playChime();
+      if (!deps || !deps.body) return;
+      var ov = document.createElement('div');
+      ov.className = 'celebration';
+      ov.innerHTML = '<div class="celeb-ring"></div><div class="celeb-text">' + label + '</div>';
+      deps.body.appendChild(ov);
+      var done = false;
+      function dismiss() {
+        if (done) return;
+        done = true;
+        if (ov.parentNode) ov.parentNode.removeChild(ov);
+        document.removeEventListener('keydown', skip);
+      }
+      function skip(e) {
+        if (e.key === 'Enter' || e.key === 'Escape') dismiss();
+      }
+      ov.addEventListener('click', dismiss);
+      document.addEventListener('keydown', skip);
+      setTimeout(dismiss, 2000);
+      if (typeof window.__scenicHook === 'function') {
+        window.__scenicHook('celebration', 1);
+        window.__scenicHook('celebrationClick', dismiss);
+      }
+    }
+
+    // ===== 数据可视化 =====
+    var spark = [];
+    var sparkSizeCap = 240;
+    function sample(xiuwei, now) {
+      spark.push({ t: now, v: xiuwei });
+      if (spark.length > sparkSizeCap) spark.shift();
+    }
+    function sparkSize() { return spark.length; }
+    function sparkMarkup(now) {
+      var cutoff = now - 20 * 60 * 1000;
+      var pts = spark.filter(function (p) { return p.t >= cutoff; });
+      if (pts.length < 2) return '<svg class="spark" viewBox="0 0 160 40" width="160" height="40" aria-hidden="true"></svg>';
+      var min = pts[0].v, max = pts[0].v;
+      pts.forEach(function (p) { if (p.v < min) min = p.v; if (p.v > max) max = p.v; });
+      var span = (max - min) || 1;
+      var step = 160 / (pts.length - 1);
+      var d = '';
+      var area = 'M0 40 ';
+      for (var i = 0; i < pts.length; i++) {
+        var x = (i * step).toFixed(1);
+        var y = (38 - ((pts[i].v - min) / span) * 34).toFixed(1);
+        d += (i === 0 ? 'M' : 'L') + x + ' ' + y + ' ';
+        area += 'L' + x + ' ' + y + ' ';
+      }
+      area += 'L160 40 Z';
+      var c = themeFor(deps && deps.getState ? (deps.getState().realmIdx || 0) : 0);
+      return '<svg class="spark" viewBox="0 0 160 40" width="160" height="40" aria-hidden="true">' +
+        '<path d="' + area + '" fill="' + c + '" opacity="0.15"/>' +
+        '<path d="' + d + '" fill="none" stroke="' + c + '" stroke-width="1.6"/>' +
+        '</svg>';
+    }
+    function donutMarkup(life, maxLife) {
+      var p = Math.max(0, Math.min(1, (life || 0) / (maxLife || 1)));
+      var color = p > 0.5 ? '#7FA98F' : p > 0.2 ? '#D9A441' : '#C05A40';
+      var r = 17, c = 2 * Math.PI * r;
+      return '<svg class="donut" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">' +
+        '<circle cx="24" cy="24" r="' + r + '" fill="none" stroke="var(--line)" stroke-width="5"/>' +
+        '<circle cx="24" cy="24" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="5" stroke-linecap="round" ' +
+        'stroke-dasharray="' + (c * p).toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 24 24)"/>' +
+        '</svg>';
+    }
+    var peakPower = 0; // 本世最高战力（转世时由 game-ui 调 resetLife 清零）
+    function powerMarkup(power) {
+      if (power > peakPower) peakPower = power;
+      // 基准只能是战力峰值——修为与战力量级差可达 1e9，作为基准会把条钉在 2% 地板（修复前恒如此）
+      var ref = peakPower || 1; // 防御首次渲染 power=0/peakPower=0：避免除零产生 NaN%
+      var pct = Math.max(2, Math.min(100, (power / ref) * 100));
+      return '<span class="pwr"><i style="width:' + pct.toFixed(0) + '%"></i></span>';
+    }
+    function resetLife() {
+      peakPower = 0;
+    }
+    // game-logic 战斗日志实际文案为「斩妖，+…修为」「战败，…」（装饰后为「斩妖·妖兽名 🐺，…」），
+    // 原「战斗」键没有任何行匹配 → 战斗行恒 data-ico="" + 6px 空余量；补斩妖/战败键并移除死键
+    var LOG_ICON = { 修炼: '🌫️', 斩妖: '⚔️', 战败: '⚔️', 突破: '✨', 坐化: '☠️', 遗泽: '📿', 闭关: '🧘' };
+    function iconFor(text) {
+      for (var k in LOG_ICON) if (text.indexOf(k) >= 0) return LOG_ICON[k];
+      return '';
+    }
+
+    // ===== 音效 =====
+    var soundOn = false;
+    var audio = null;
+    function __audioCtx() { return audio ? audio.ctx : null; }
+    function ensureAudio() {
+      if (audio) return;
+      var AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
+      if (!AC) return;
+      var ctx = new AC();
+      var master = ctx.createGain();
+      master.gain.value = 0.15;
+      master.connect(ctx.destination);
+      audio = { ctx: ctx, master: master, oscs: [] };
+    }
+    function startDrone() {
+      if (!audio || audio.oscs.length) return;
+      var o1 = audio.ctx.createOscillator();
+      o1.type = 'sine'; o1.frequency.value = 110;
+      var o2 = audio.ctx.createOscillator();
+      o2.type = 'sine'; o2.frequency.value = 165; o2.detune.value = 4;
+      var g = audio.ctx.createGain();
+      g.gain.value = 0.05;
+      var lp = audio.ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 320;
+      o1.connect(lp); o2.connect(lp); lp.connect(g); g.connect(audio.master);
+      o1.start(); o2.start();
+      audio.oscs = [o1, o2];
+    }
+    function stopDrone() {
+      if (!audio) return;
+      audio.oscs.forEach(function (o) { try { o.stop(); } catch (e) {} });
+      audio.oscs = [];
+    }
+    function playChime() {
+      if (!audio) return;
+      var t0 = audio.ctx.currentTime;
+      [523.25, 659.25, 783.99].forEach(function (f, i) {
+        var o = audio.ctx.createOscillator();
+        o.type = 'sine'; o.frequency.value = f;
+        var g = audio.ctx.createGain();
+        g.gain.setValueAtTime(0, t0 + i * 0.09);
+        g.gain.linearRampToValueAtTime(0.08, t0 + i * 0.09 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.09 + 1.2);
+        o.connect(g); g.connect(audio.master);
+        o.start(t0 + i * 0.09);
+        o.stop(t0 + i * 0.09 + 1.3);
+      });
+    }
+    function setSound(on) {
+      soundOn = !!on;
+      if (soundOn) {
+        ensureAudio();
+        if (audio) {
+          if (audio.ctx.state === 'suspended' && audio.ctx.resume) audio.ctx.resume().catch(function () {});
+          startDrone();
+        }
+      } else if (audio && audio.ctx.suspend) {
+        stopDrone();
+        audio.ctx.suspend().catch(function () {});
+      }
+    }
+    function isSound() { return soundOn; }
+
+    function frame(ts) {
+      if (!scenicOn) return;
+      try {
+        draw(ts || 0);
+        rafId = requestAnimationFrame(frame);
+      } catch (e) {
+        if (typeof console !== 'undefined' && console.error) console.error('[scenic]', e);
+        rafId = requestAnimationFrame(frame); // 单帧失败不崩循环
+      }
+    }
+    function draw(t) {
+      var W = window.innerWidth, H = window.innerHeight;
+      var th = themeFor(deps.getState().realmIdx || 0);
+      ctx.clearRect(0, 0, W, H);
+      var g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#0b1020');
+      g.addColorStop(0.6, '#151a33');
+      g.addColorStop(1, '#0d0f1c');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+      // 星
+      for (var i = 0; i < stars.length; i++) {
+        var st = stars[i];
+        var a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t / 1000 * st.sp + st.ph));
+        ctx.globalAlpha = a;
+        ctx.fillStyle = '#dbe6f7';
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      // 云霭
+      for (var j = 0; j < clouds.length; j++) {
+        var cl = clouds[j];
+        cl.x -= cl.v * 0.016;
+        if (cl.x < -cl.w) cl.x = W + cl.w;
+        var cg = ctx.createRadialGradient(cl.x, cl.y, 0, cl.x, cl.y, cl.w);
+        cg.addColorStop(0, 'rgba(120,140,190,0.10)');
+        cg.addColorStop(1, 'rgba(120,140,190,0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.arc(cl.x, cl.y, cl.w, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // 远山（双层视差）
+      for (var h = 0; h < hills.length; h++) {
+        var hl = hills[h];
+        ctx.fillStyle = hl.c;
+        ctx.beginPath();
+        ctx.moveTo(0, H);
+        for (var x = 0; x <= W; x += 24) {
+          var yy = H * hl.y - Math.sin(x / 140 + hl.seed + t / 60000 * (h + 1)) * hl.amp;
+          ctx.lineTo(x, yy);
+        }
+        ctx.lineTo(W, H);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // 灵气粒子
+      for (var p = 0; p < parts.length; p++) {
+        var pt = parts[p];
+        pt.y -= pt.vy * 0.016;
+        pt.x += pt.vx * 0.016;
+        if (pt.y < -10) { pt.y = H + 10; pt.x = Math.random() * W; }
+        if (pt.x < -10) pt.x = W + 10;
+        if (pt.x > W + 10) pt.x = -10;
+        var pa = 0.18 + 0.3 * (0.5 + 0.5 * Math.sin(t / 900 + pt.ph));
+        ctx.globalAlpha = pa;
+        ctx.fillStyle = th;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    function attach(d) { deps = d; }
+    function setScenic(on) {
+      scenicOn = !!on;
+      if (scenicOn) {
+        if (document.hidden) return;
+        ensureCanvas();
+        if (rafId == null) rafId = requestAnimationFrame(frame);
+      } else {
+        if (rafId != null) { cancelAnimationFrame(rafId); rafId = null; }
+        // 观景退出不自动改动开关状态（低调强制静音由 game-ui 的 setScenic 负责），
+        // 但声音已关时兜底停掉残留垫音
+        if (!soundOn) { stopDrone(); }
+      }
+    }
+    function isScenic() { return scenicOn; }
+    document.addEventListener('visibilitychange', function () {
+      if (!scenicOn) return;
+      if (document.hidden) {
+        if (rafId != null) { cancelAnimationFrame(rafId); rafId = null; }
+      } else if (rafId == null) {
+        ensureCanvas();
+        rafId = requestAnimationFrame(frame);
+      }
+    });
+    var root = typeof window !== 'undefined' ? window : globalThis;
+    root.Scenic = {
+      attach: attach, setScenic: setScenic, isScenic: isScenic,
+      THEME: THEME, themeFor: themeFor,
+      debugFrame: function (t) { draw(t || 0); },
+      BEASTS: BEASTS, pickBeast: pickBeast, decorateLogLine: decorateLogLine,
+      ingestLogs: ingestLogs, getBeastCount: getBeastCount,
+      celebrateBreakthrough: celebrateBreakthrough, sample: sample, sparkSize: sparkSize,
+      sparkMarkup: sparkMarkup, donutMarkup: donutMarkup, powerMarkup: powerMarkup, resetLife: resetLife,
+      LOG_ICON: LOG_ICON, iconFor: iconFor,
+      setSound: setSound, isSound: isSound, __audioCtx: __audioCtx,
+    };
+  })();
+  </script>
+</body>
+</html>
